@@ -1,0 +1,59 @@
+// 跨组件共享状态（Vue reactive）
+import { reactive } from 'vue'
+import { DEFAULT_SETTINGS, type AppSettings, type ObjectMeta, type TransferTask } from '@shared/types'
+
+export type ViewKey = 'welcome' | 'files' | 'sync' | 'settings'
+
+export const APP_NAME = '云枢'
+export const APP_NAME_EN = 'CloudNexus'
+export const REPO_URL = 'https://github.com/qiaoyukeji/cloudnexus'
+export const GITEE_URL = 'https://gitee.com/qiaoyukeji/cloudnexus'
+
+export const store = reactive({
+  view: 'files' as ViewKey,
+  theme: 'light' as AppSettings['theme'],
+  settings: { ...DEFAULT_SETTINGS } as AppSettings,
+  /** 文件表格当前选中对象（右侧属性面板） */
+  selectedObject: null as (ObjectMeta & { bucket: string; accountId: string; urlTemplate?: string }) | null,
+  /** 任务面板当前选中任务（右侧任务详情） */
+  selectedTask: null as TransferTask | null,
+  taskPanelCollapsed: false,
+  /** 左侧树栏折叠状态 */
+  treeCollapsed: false,
+  /** 状态栏：当前打开的账号与 Bucket */
+  currentAccount: '',
+  currentBucket: '',
+  aboutOpen: false
+})
+
+/** 进入工作区并标记导览已读 */
+export async function enterWorkspace(view: ViewKey = 'files'): Promise<void> {
+  store.view = view
+  if (!store.settings.welcomeSeen) {
+    try {
+      store.settings = await (window.api.invoke('settings:set', { welcomeSeen: true }) as Promise<AppSettings>)
+    } catch {
+      store.settings.welcomeSeen = true
+    }
+  }
+}
+
+export function applyTheme(theme: AppSettings['theme']): void {
+  store.theme = theme
+  document.documentElement.classList.toggle('dark', theme === 'dark')
+}
+
+/** 各厂商官方密钥/控制台页（账号表单旁一键直达，需求：key 旁给官方 URL） */
+export const KEY_URLS: Record<string, Array<{ label: string; url: string }>> = {
+  oss: [
+    { label: 'AccessKey 管理控制台（RAM）', url: 'https://ram.console.aliyun.com/manage/ak' },
+    { label: 'Region 与 Endpoint 列表', url: 'https://help.aliyun.com/zh/oss/regions-and-endpoints' }
+  ],
+  cos: [{ label: 'API 密钥管理（CAM）', url: 'https://console.cloud.tencent.com/cam/capi' }],
+  kodo: [{ label: '密钥管理（AK/SK）', url: 'https://portal.qiniu.com/user/key' }],
+  upyun: [{ label: '操作员与 S3 访问凭证', url: 'https://console.upyun.com/account/operator/' }]
+}
+
+export async function openExternal(url: string): Promise<void> {
+  await window.api.invoke('app:openExternal', { url })
+}

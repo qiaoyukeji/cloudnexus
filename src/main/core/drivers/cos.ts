@@ -1,0 +1,380 @@
+// 腾讯云 COS 驱动（官方 SDK cos-nodejs-sdk-v5，回调式 API 统一包 Promise）
+// 能力清单依据需求文档 V1.2 第 10.2 节：列举/批量删除 ≤1000、分片 ≤10000 片 1MB–5GB、CRC64 服务端返回、restore 分档
+import COS from 'cos-nodejs-sdk-v5'
+import { statSync } from 'fs'
+import { createHash, createHmac } from 'crypto'
+import {
+  DEFAULT_CAPS,
+  type AccountCredentials,
+  type BucketInfo,
+  type BucketStat,
+  type DriverCaps,
+  type IStorageDriver,
+  type ListOptions,
+  type ObjectMeta,
+  type ObjectPage,
+  type RestoreState,
+  type StorageClass
+} from '@shared/types'
+import { counterStream, errText } from './util'
+
+function mapStorageClass(s?: string): StorageClass {
+  const v = (s ?? '').toUpperCase()
+  if (v.includes('ARCHIVE_DEEP') || v === 'DEEP_ARCHIVE') return 'DeepArchive'
+  if (v === 'ARCHIVE') return 'Archive'
+  if (v.includes('IA')) return 'Infrequent'
+  if (v.includes('INTELLIGENT')) return 'IntelligentTiering'
+  if (v === '' || v.includes('STANDARD')) return 'Standard'
+  return 'Unknown'
+}
+
+type CosCallback<T> = (err: unknown, data: T) => void
+
+export class CosDriver implements IStorageDriver {
+  readonly caps: DriverCaps = { ...DEFAULT_CAPS, archiveRestore: true, maxPresignTtl: 0 }
+  private creds: AccountCredentials
+  private cos: COS
+  /** bucket -> region 缓存（来自 getService；账号未填 Region 时依赖此缓存） */
+  private regionCache = new Map<string, string>()
+
+  constructor(creds: AccountCredentials) {
+    this.creds = creds
+    this.cos = new COS({
+      SecretId: creds.secretId,
+      SecretKey: creds.secretKey
+    } as never)
+  }
+
+  private call<T>(fn: string, params: Record<string, unknown>, token?: string): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const sdk = this.cos as unknown as Record<string, (p: Record<string, unknown>, cb: CosCallback<T>) => void>
+      const method = sdk[fn]
+      if (typeof method !== 'function') {
+        reject(new Error(`COS SDK 不支持方法: ${fn}`))
+        return
+      }
+      try {
+        method.call(this.cos, params, (err, data) => (err ? reject(err) : resolve(data)))
+      } catch (e) {
+        reject(e)
+      }
+      if (token) this.aborts.set(token, () => reject(new Error('任务已取消')))
+    })
+  }
+
+  private aborts = new Map<string, (reason?: unknown) => void>()
+
+  abortTransfer(token: string): void {
+    // cos-nodejs-sdk-v5 支持按 taskId 取消（sliceUploadFile onTaskReady 返回）；
+    // 驱动层退化为标记：上传循环内检查 reject
+    this.aborts.get(token)?.(new Error('任务已取消'))
+    this.aborts.delete(token)
+  }
+
+  destroy(): void {
+    this.aborts.clear()
+  }
+
+  private regionFor(bucket: string): string {
+    const cached = this.regionCache.get(bucket)
+    const r = (this.creds.region ?? cached ?? '').trim()
+    if (!r) {
+      throw new Error(`缺少 Bucket ${bucket} 的地域信息：请先加载 Bucket 列表，或在账号中填写 Region`)
+    }
+    return r
+  }
+
+  async listBuckets(): Promise<BucketInfo[]> {
+    const data = await this.call<{
+      Buckets?: Array<{ Name: string; Location?: string; CreationDate?: string }>
+    }>('getService', {})
+    const buckets = (data.Buckets ?? []).map((b) => {
+      const region = (b.Location ?? '').replace(/\.cos\..*$/, '')
+      return { name: b.Name, region, creationDate: b.CreationDate }
+    })
+    for (const b of buckets) if (b.region) this.regionCache.set(b.name, b.region)
+    return buckets
+  }
+
+  async listObjects(bucket: string, opts: ListOptions): Promise<ObjectPage> {
+    const params: Record<string, unknown> = {
+      Bucket: bucket,
+      Region: this.regionFor(bucket),
+      MaxKeys: opts.maxKeys ?? 500
+    }
+    if (opts.prefix) params.Prefix = opts.prefix
+    if (opts.delimiter !== undefined) params.Delimiter = opts.delimiter
+    if (opts.continuationToken) params.Marker = opts.continuationToken
+    const data = await this.call<{
+      Contents?: Array<{ Key: string; Size: number; LastModified?: string; ETag?: string; StorageClass?: string }>
+      CommonPrefixes?: Array<{ Prefix: string }>
+      IsTruncated?: boolean | string
+      NextMarker?: string
+    }>('getBucket', params)
+    const items: ObjectMeta[] = (data.Contents ?? []).map((o) => ({
+      key: o.Key,
+      size: Number(o.Size),
+      lastModified: o.LastModified ? new Date(o.LastModified).toISOString() : '',
+      storageClass: mapStorageClass(o.StorageClass),
+      etag: (o.ETag ?? '').replace(/"/g, '') || undefined
+    }))
+    const truncated = data.IsTruncated === true || data.IsTruncated === 'true'
+    return { items, prefixes: (data.CommonPrefixes ?? []).map((p) => p.Prefix), nextToken: truncated ? data.NextMarker : undefined }
+  }
+
+  async headObject(bucket: string, key: string): Promise<ObjectMeta> {
+    const data = await this.call<{ headers: Record<string, string> }>('headObject', {
+      Bucket: bucket,
+      Region: this.regionFor(bucket),
+      Key: key
+    })
+    const h = data.headers ?? {}
+    const restore = h['x-cos-restore']
+    const restoreState: RestoreState = restore
+      ? String(restore).includes('ongoing-request="true"')
+        ? 'Restoring'
+        : 'Restored'
+      : 'None'
+    return {
+      key,
+      size: Number(h['content-length']),
+      lastModified: h['last-modified'] ? new Date(h['last-modified']).toISOString() : '',
+      storageClass: mapStorageClass(h['x-cos-storage-class']),
+      etag: (h.etag ?? '').replace(/"/g, '') || undefined,
+      contentHash: h['x-cos-hash-crc64ecma'],
+      mimeType: h['content-type'],
+      restoreState
+    }
+  }
+
+  async getObjectStream(
+    bucket: string,
+    key: string,
+    opts?: { rangeStart?: number; rangeEnd?: number; onProgress?: (t: number, total: number) => void; token?: string }
+  ): Promise<NodeJS.ReadableStream> {
+    const params: Record<string, unknown> = {
+      Bucket: bucket,
+      Region: this.regionFor(bucket),
+      Key: key
+    }
+    if (opts?.rangeStart !== undefined) {
+      params.Range = `bytes=${opts.rangeStart}-${opts.rangeEnd ?? ''}`
+    }
+    const out = counterStream((n) => opts?.onProgress?.(n, 0))
+    params.Output = out
+    await this.call<unknown>('getObject', params)
+    return out
+  }
+
+  async putObject(
+    bucket: string,
+    key: string,
+    localPath: string,
+    opts?: { mimeType?: string; headers?: Record<string, string>; onProgress?: (t: number, total: number) => void; token?: string }
+  ): Promise<ObjectMeta> {
+    const size = statSync(localPath).size
+    const params: Record<string, unknown> = {
+      Bucket: bucket,
+      Region: this.regionFor(bucket),
+      Key: key,
+      FilePath: localPath,
+      onProgress: (pd: { loaded?: number; total?: number }) => {
+        if (pd?.loaded !== undefined) opts?.onProgress?.(pd.loaded, pd.total ?? size)
+      }
+    }
+    if (opts?.mimeType) params.ContentType = opts.mimeType
+    if (opts?.headers) params.Headers = opts.headers
+    await this.call<unknown>('putObject', params)
+    opts?.onProgress?.(size, size)
+    const meta = await this.headObject(bucket, key)
+    return meta
+  }
+
+  async multipartUpload(
+    bucket: string,
+    key: string,
+    localPath: string,
+    opts?: {
+      partSize?: number
+      mimeType?: string
+      headers?: Record<string, string>
+      checkpoint?: unknown
+      onProgress?: (t: number, total: number) => void
+      onCheckpoint?: (cp: unknown) => void
+      token?: string
+    }
+  ): Promise<{ meta: ObjectMeta; checkpoint?: unknown }> {
+    const size = statSync(localPath).size
+    const params: Record<string, unknown> = {
+      Bucket: bucket,
+      Region: this.regionFor(bucket),
+      Key: key,
+      FilePath: localPath,
+      partSize: Math.max(1, Math.round((opts?.partSize ?? 8 * 1024 * 1024) / (1024 * 1024))),
+      Async: false,
+      onProgress: (pd: { loaded?: number; total?: number }) => {
+        if (pd?.loaded !== undefined) opts?.onProgress?.(pd.loaded, pd.total ?? size)
+      }
+    }
+    if (opts?.mimeType) params.ContentType = opts.mimeType
+    if (opts?.checkpoint) params.checkpoint = opts.checkpoint
+    await this.call<unknown>('sliceUploadFile', params)
+    const meta = await this.headObject(bucket, key)
+    return { meta }
+  }
+
+  async copyObject(bucket: string, srcKey: string, dstKey: string): Promise<void> {
+    const region = this.regionFor(bucket)
+    await this.call<unknown>('putObjectCopy', {
+      Bucket: bucket,
+      Region: region,
+      Key: dstKey,
+      CopySource: `${bucket}.cos.${region}.myqcloud.com/${encodeURI(srcKey)}`
+    })
+  }
+
+  async createFolder(bucket: string, key: string): Promise<void> {
+    const k = key.endsWith('/') ? key : `${key}/`
+    await this.call<unknown>('putObject', {
+      Bucket: bucket,
+      Region: this.regionFor(bucket),
+      Key: k,
+      Body: Buffer.alloc(0)
+    })
+  }
+
+  async deleteObject(bucket: string, key: string): Promise<void> {
+    await this.call<unknown>('deleteObject', { Bucket: bucket, Region: this.regionFor(bucket), Key: key })
+  }
+
+  /** 批量删除：deleteMultipleObject 单次 ≤1000（需求 10.2） */
+  async deleteObjects(bucket: string, keys: string[]): Promise<void> {
+    const region = this.regionFor(bucket)
+    for (let i = 0; i < keys.length; i += 1000) {
+      await this.call<unknown>('deleteMultipleObject', {
+        Bucket: bucket,
+        Region: region,
+        Objects: keys.slice(i, i + 1000).map((k) => ({ Key: k })),
+        Quiet: true
+      })
+    }
+  }
+
+  async generateTemporaryUrl(bucket: string, key: string, ttlSeconds: number): Promise<string> {
+    // 永久密钥签名无固定上限（需求 10.2）；ttl=0 表示不签名（公有读直链）
+    const ttl = Math.max(60, Math.floor(ttlSeconds))
+    const data = await this.call<{ Url: string }>('getObjectUrl', {
+      Bucket: bucket,
+      Region: this.regionFor(bucket),
+      Key: key,
+      Sign: true,
+      Expires: ttl
+    })
+    return data.Url
+  }
+
+  async restoreArchiveObject(bucket: string, key: string, days: number): Promise<void> {
+    await this.call<unknown>('restoreObject', {
+      Bucket: bucket,
+      Region: this.regionFor(bucket),
+      Key: key,
+      RestoreOutput: { Days: days, CASJobParameters: { Tier: 'Standard' } }
+    })
+  }
+
+  async getRestoreState(bucket: string, key: string): Promise<RestoreState> {
+    return (await this.headObject(bucket, key)).restoreState ?? 'None'
+  }
+
+  /** 默认公网域名：<bucket>.cos.<region>.myqcloud.com（需求：Bucket 绑定域名自动对应） */
+  async getDefaultDomain(bucket: string): Promise<string | undefined> {
+    return `${bucket}.cos.${this.regionFor(bucket)}.myqcloud.com`
+  }
+
+  /**
+   * Bucket 统计（三期 6.6.4）：经云监控 GetMonitorData（TC3-HMAC-SHA256 签名）。
+   * 指标：StdStorage/ObjectNumber/IaStorage/ArchiveStorage/DeepArchiveStorage/IntelligentTieringStorage，
+   * 维度 Bucket；容量=各存储层之和（StdStorage 等单位 MB）。
+   * 文档：https://cloud.tencent.com/document/product/248/13655
+   */
+  async getBucketStat(bucket: string): Promise<BucketStat> {
+    const region = this.regionFor(bucket)
+    const secretId = this.creds.secretId ?? ''
+    const secretKey = this.creds.secretKey ?? ''
+    const ts = Math.floor(Date.now() / 1000)
+    const date = new Date(ts * 1000).toISOString().slice(0, 10)
+
+    const body = JSON.stringify({
+      Namespace: 'QCE/COS',
+      'MetricName.0': 'StdStorage',
+      'MetricName.1': 'ObjectNumber',
+      'MetricName.2': 'IaStorage',
+      'MetricName.3': 'ArchiveStorage',
+      'MetricName.4': 'DeepArchiveStorage',
+      'MetricName.5': 'IntelligentTieringStorage',
+      Period: 86400,
+      StartTime: new Date((ts - 7 * 86400) * 1000).toISOString(),
+      EndTime: new Date(ts * 1000).toISOString(),
+      'Dimensions.0.Name': 'Bucket',
+      'Dimensions.0.Value': bucket
+    })
+
+    const service = 'monitor'
+    const host = 'monitor.tencentcloudapi.com'
+    const contentType = 'application/json; charset=utf-8'
+    const hashedPayload = createHash('sha256').update(body, 'utf-8').digest('hex')
+    const canonicalHeaders = `content-type:${contentType}\nhost:${host}\nx-tc-action:getmonitordata\n`
+    const signedHeaders = 'content-type;host;x-tc-action'
+    const canonicalRequest = `POST\n/\n\n${canonicalHeaders}\n${signedHeaders}\n${hashedPayload}`
+    const stringToSign = `TC3-HMAC-SHA256\n${ts}\n${date}/${service}/tc3_request\n${createHash('sha256')
+      .update(canonicalRequest, 'utf-8')
+      .digest('hex')}`
+    const hmac = (key: Buffer | string, data: string): Buffer =>
+      createHmac('sha256', key).update(data, 'utf-8').digest()
+    const kDate = hmac(`TC3${secretKey}`, date)
+    const kSigning = hmac(hmac(hmac(kDate, service), 'tc3_request'), stringToSign)
+    const signature = kSigning.toString('hex')
+
+    const res = await fetch(`https://${host}/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': contentType,
+        Host: host,
+        'X-TC-Action': 'GetMonitorData',
+        'X-TC-Version': '2018-07-24',
+        'X-TC-Timestamp': String(ts),
+        'X-TC-Region': region,
+        Authorization: `TC3-HMAC-SHA256 Credential=${secretId}/${date}/${service}/tc3_request, SignedHeaders=${signedHeaders}, Signature=${signature}`
+      },
+      body
+    })
+    const json = (await res.json()) as {
+      Response?: {
+        Error?: { Code: string; Message: string }
+        DataPoints?: Array<{ MetricName?: string; Values?: number[]; Sum?: number[] }>
+      }
+    }
+    if (json.Response?.Error) {
+      throw new Error(`云监控查询失败：${json.Response.Error.Code} ${json.Response.Error.Message}`)
+    }
+    const points = json.Response?.DataPoints ?? []
+    const lastOf = (name: string): number | undefined => {
+      const dp = points.find((d) => d.MetricName === name)
+      const arr = dp?.Values ?? dp?.Sum
+      return arr && arr.length ? arr[arr.length - 1] : undefined
+    }
+    // StdStorage 等单位 MB → 字节；对象数单位：个
+    const storageMB = ['StdStorage', 'IaStorage', 'ArchiveStorage', 'DeepArchiveStorage', 'IntelligentTieringStorage']
+      .map((m) => lastOf(m))
+      .filter((v): v is number => typeof v === 'number')
+    const objectCount = lastOf('ObjectNumber')
+    if (!storageMB.length && objectCount === undefined) {
+      throw new Error('云监控暂无该 Bucket 的监控数据（新桶或指标未采集），稍后再试')
+    }
+    return {
+      capacityBytes: storageMB.length ? Math.round(storageMB.reduce((s, v) => s + v, 0) * 1024 * 1024) : undefined,
+      objectCount: objectCount ?? undefined,
+      asOf: new Date().toISOString()
+    }
+  }
+}

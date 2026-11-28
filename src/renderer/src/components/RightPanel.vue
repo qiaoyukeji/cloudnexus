@@ -1,0 +1,185 @@
+// 右侧属性 / 任务详情面板（需求：经典三栏右栏）
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { CopyDocument as CopyIcon, Link as LinkIcon } from '@element-plus/icons-vue'
+import { call, fmtSize, fmtTime } from '../api'
+import { store } from '../store'
+
+const task = computed(() => store.selectedTask)
+const obj = computed(() => store.selectedObject)
+const fullUrl = ref('')
+const domainInput = ref('')
+
+watch(
+  () => store.selectedObject?.key,
+  () => {
+    fullUrl.value = ''
+    void autoDomain()
+  }
+)
+
+/** 域名自动对应：账号外链模板优先，其次驱动默认/绑定域名（需求：自动对应 Bucket 绑定域名） */
+async function autoDomain(): Promise<void> {
+  const o = store.selectedObject
+  if (!o) return
+  const tpl = o.urlTemplate ?? ''
+  const m = tpl.match(/^(https?:\/\/)([^/]+)/i)
+  if (m) {
+    domainInput.value = `${m[1]}${m[2]}`
+    return
+  }
+  try {
+    const d = await call<string | undefined>('objects:defaultDomain', { accountId: o.accountId, bucket: o.bucket })
+    if (d && store.selectedObject?.key === o.key) domainInput.value = d
+  } catch {
+    // 默认域名获取失败（如七牛未绑定域名）→ 留空让用户手填
+  }
+}
+
+/** 自定义域名直链：https://域名/对象key（公有读空间可直接访问） */
+const customUrl = computed(() => {
+  const o = store.selectedObject
+  const d = domainInput.value.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+  if (!d || !o) return ''
+  return `https://${d}/${encodeURI(o.key).replace(/%2F/gi, '/')}`
+})
+
+async function saveDomainTemplate(): Promise<void> {
+  const o = store.selectedObject
+  const d = domainInput.value.trim()
+  if (!o || !d) return
+  await call('accounts:update', {
+    id: o.accountId,
+    patch: { urlTemplate: `https://${d.replace(/^https?:\/\//i, '')}/{key}` }
+  })
+  o.urlTemplate = `https://${d.replace(/^https?:\/\//i, '')}/{key}`
+  ElMessage.success('已保存为账号外链域名模板（批量外链同步生效）')
+}
+
+async function genUrl(): Promise<void> {
+  const o = store.selectedObject
+  if (!o) return
+  try {
+    fullUrl.value = await call<string>('objects:tempUrl', {
+      accountId: o.accountId,
+      bucket: o.bucket,
+      key: o.key,
+      ttlSeconds: 3600
+    })
+    await navigator.clipboard.writeText(fullUrl.value).catch(() => {})
+    ElMessage.success('签名外链已生成并复制（1 小时有效）')
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
+}
+
+const classLabel: Record<string, string> = {
+  Standard: '标准',
+  Infrequent: '低频',
+  Archive: '归档',
+  DeepArchive: '深度归档',
+  IntelligentTiering: '智能分层',
+  Unknown: '未知'
+}
+
+const classColor = (c?: string): string =>
+  c === 'Archive' || c === 'DeepArchive' ? 'warning' : c && c !== 'Standard' ? 'primary' : 'info'
+
+async function copy(text: string): Promise<void> {
+  await navigator.clipboard.writeText(text)
+  ElMessage.success('已复制')
+}
+</script>
+
+<template>
+  <div class="col-right">
+    <div class="panel-title">详情</div>
+
+    <template v-if="task">
+      <el-descriptions :column="1" size="small" border>
+        <el-descriptions-item label="类型">{{ task.kind === 'upload' ? '上传' : '下载' }}任务</el-descriptions-item>
+        <el-descriptions-item label="对象 key">
+          <span style="word-break: break-all">{{ task.key }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="本地路径">
+          <span style="word-break: break-all; font-size: 11px">{{ task.localPath }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="大小">{{ fmtSize(task.size) }}（已传 {{ fmtSize(task.transferred) }}）</el-descriptions-item>
+        <el-descriptions-item label="状态">{{ task.status }}</el-descriptions-item>
+        <el-descriptions-item label="冲突策略">
+          {{ task.conflictPolicy === 'overwrite' ? '覆盖' : task.conflictPolicy === 'skip' ? '跳过' : '重命名' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="创建时间">{{ fmtTime(task.createdAt) }}</el-descriptions-item>
+        <el-descriptions-item label="更新时间">{{ fmtTime(task.updatedAt) }}</el-descriptions-item>
+        <el-descriptions-item label="断点记录">
+          {{ task.checkpoint ? '有（重启可续传）' : '无' }}
+        </el-descriptions-item>
+      </el-descriptions>
+      <div v-if="task.error" style="margin-top: 8px">
+        <div class="sub-text" style="color: var(--c-danger); font-weight: 600">失败原因</div>
+        <div style="font-size: 11px; white-space: pre-wrap; word-break: break-all; color: var(--c-danger)">
+          {{ task.error }}
+        </div>
+      </div>
+    </template>
+
+    <template v-else-if="obj">
+      <el-descriptions :column="1" size="small" border>
+        <el-descriptions-item label="对象 key">
+          <span style="word-break: break-all">{{ obj.key }}</span>
+          <el-button size="small" text :icon="CopyIcon" title="复制 key" @click="copy(obj.key)" />
+        </el-descriptions-item>
+        <el-descriptions-item label="Bucket">{{ obj.bucket }}</el-descriptions-item>
+        <el-descriptions-item label="大小">{{ fmtSize(obj.size) }}</el-descriptions-item>
+        <el-descriptions-item label="修改时间">{{ fmtTime(obj.lastModified) }}</el-descriptions-item>
+        <el-descriptions-item label="存储类型">
+          <el-tag size="small" :type="classColor(obj.storageClass) as never">{{ classLabel[obj.storageClass ?? 'Unknown'] }}</el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="MIME">{{ obj.mimeType ?? '-' }}</el-descriptions-item>
+        <el-descriptions-item label="校验值">
+          <span style="word-break: break-all; font-size: 11px">{{ obj.contentHash ?? obj.etag ?? '-' }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="恢复状态">
+          {{ obj.restoreState === 'Restoring' ? '恢复中' : obj.restoreState === 'Restored' ? '已恢复' : '未归档/未发起' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="完整外链">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <el-input
+              v-model="domainInput"
+              size="small"
+              placeholder="绑定域名，如 img.example.com"
+              clearable
+            />
+            <el-input v-if="customUrl" :model-value="customUrl" size="small" readonly>
+              <template #append>
+                <el-button :icon="CopyIcon" title="复制自定义域名直链" @click="copy(customUrl)" />
+              </template>
+            </el-input>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap">
+              <el-button size="small" :icon="LinkIcon" :disabled="!customUrl" @click="copy(customUrl)">
+                复制域名直链
+              </el-button>
+              <el-button size="small" text @click="saveDomainTemplate" :disabled="!domainInput">
+                保存为账号模板
+              </el-button>
+            </div>
+            <el-input v-if="fullUrl" :model-value="fullUrl" size="small" readonly>
+              <template #append>
+                <el-button :icon="CopyIcon" title="复制签名外链" @click="copy(fullUrl)" />
+              </template>
+            </el-input>
+            <el-button size="small" type="primary" plain :icon="LinkIcon" @click="genUrl">
+              生成签名外链（1 小时有效）
+            </el-button>
+            <div class="sub-text">域名直链适用于公有读空间；私有空间请用签名外链或开启 token 防盗链。</div>
+          </div>
+        </el-descriptions-item>
+      </el-descriptions>
+    </template>
+
+    <div v-else class="sub-text" style="padding: 8px 4px">
+      在中间表格点击行查看对象属性；在底部任务面板点击行查看任务详情（含完整失败原因）。
+    </div>
+  </div>
+</template>

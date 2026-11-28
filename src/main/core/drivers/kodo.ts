@@ -1,0 +1,198 @@
+// 七牛 Kodo 驱动 v2：官方 Node SDK（qiniu 8.x）
+// 认证/列举/上传/删除等全部经官方 SDK（签名实现风险归零）；qetag 完整性校验保留
+import { statSync } from 'fs'
+import {
+  DEFAULT_CAPS,
+  type AccountCredentials,
+  type BucketInfo,
+  type DriverCaps,
+  type IStorageDriver,
+  type ListOptions,
+  type ObjectMeta,
+  type ObjectPage,
+  type RestoreState,
+  type StorageClass
+} from '@shared/types'
+import { QiniuClient } from './kodo/client'
+import { computeQetag } from './kodo/qetag'
+
+function mapType(type: number): StorageClass {
+  // 0 标准 / 1 低频 / 2 归档 / 3 深度归档 / 4 归档直读 / 5 智能分层（需求 10.3）
+  switch (type) {
+    case 1:
+      return 'Infrequent'
+    case 2:
+      return 'Archive'
+    case 3:
+      return 'DeepArchive'
+    case 4:
+      return 'Archive'
+    case 5:
+      return 'IntelligentTiering'
+    default:
+      return 'Standard'
+  }
+}
+
+const KODO_CAPS: DriverCaps = {
+  batchDelete: false, // SDK 无批量列举任务；删除走循环
+  archiveRestore: true, // SDK restoreAr
+  maxPresignTtl: 0, // deadline 自定，驱动限 30 天
+  maxParts: 10000,
+  minPartSize: 1024 * 1024,
+  supportsRangeDownload: true
+}
+
+export class KodoDriver implements IStorageDriver {
+  readonly caps = KODO_CAPS
+  private client: QiniuClient
+
+  constructor(creds: AccountCredentials) {
+    this.client = new QiniuClient(creds.ak ?? '', creds.sk ?? '')
+  }
+
+  abortTransfer(_token: string): void {
+    // SDK 上传不支持中断；下载 fetch signal 已由 token 机制覆盖（此驱动通过 getObjectStream 注册）
+  }
+
+  destroy(): void {}
+
+  async listBuckets(): Promise<BucketInfo[]> {
+    const names = await this.client.listBuckets()
+    return names.map((name) => ({ name }))
+  }
+
+  async listObjects(bucket: string, opts: ListOptions): Promise<ObjectPage> {
+    const recursive = !opts.delimiter
+    const res = await this.client.listDir(bucket, opts.prefix ?? '', opts.continuationToken, opts.maxKeys ?? 500, recursive ? undefined : '/')
+    const items: ObjectMeta[] = res.files
+      .filter((f) => !f.isFolder)
+      .map((f) => ({
+        key: opts.prefix + f.name,
+        size: f.size,
+        // 七牛 putTime 为 100 纳秒时间戳（需求 10.3）
+        lastModified: f.mtimeSec ? new Date(f.mtimeSec * 1000).toISOString() : '',
+        storageClass: 'Standard' as const,
+        mimeType: f.mimeType
+      }))
+    const prefixes = res.files.filter((f) => f.isFolder).map((f) => opts.prefix + f.name)
+    return { items, prefixes, nextToken: res.iter }
+  }
+
+  async headObject(bucket: string, key: string): Promise<ObjectMeta> {
+    const st = await this.client.head(bucket, key)
+    return {
+      key,
+      size: st.size,
+      lastModified: st.dateSec ? new Date(st.dateSec * 1000).toISOString() : '',
+      storageClass: mapType(st.type),
+      etag: st.hash,
+      contentHash: st.hash ?? st.md5,
+      mimeType: st.mimeType,
+      restoreState: st.restoreStatus === 1 ? 'Restoring' : st.restoreStatus === 2 ? 'Restored' : 'None'
+    }
+  }
+
+  async getObjectStream(
+    bucket: string,
+    key: string,
+    opts?: { rangeStart?: number; rangeEnd?: number; onProgress?: (t: number, total: number) => void; token?: string }
+  ): Promise<NodeJS.ReadableStream> {
+    return this.client.getObjectStream(bucket, key, {
+      rangeStart: opts?.rangeStart,
+      rangeEnd: opts?.rangeEnd,
+      onProgress: (t: number, total: number) => opts?.onProgress?.(t, total)
+    })
+  }
+
+  async putObject(
+    bucket: string,
+    key: string,
+    localPath: string,
+    opts?: { mimeType?: string; headers?: Record<string, string>; onProgress?: (t: number, total: number) => void; token?: string }
+  ): Promise<ObjectMeta> {
+    const size = statSync(localPath).size
+    opts?.onProgress?.(0, size)
+    // SDK 表单上传；返回体含服务端 hash → 与本地 qetag 比对（需求 6.3.6 完整性）
+    const serverHash = await this.client.putFileWithHash(bucket, key, localPath, opts?.mimeType)
+    const localHash = await computeQetag(localPath)
+    if (serverHash && localHash && serverHash !== localHash) {
+      throw new Error(`七牛上传完整性校验失败：服务端 hash ${serverHash} 与本地 qetag ${localHash} 不一致`)
+    }
+    opts?.onProgress?.(size, size)
+    return {
+      key,
+      size,
+      lastModified: new Date().toISOString(),
+      storageClass: 'Standard',
+      etag: serverHash,
+      contentHash: serverHash,
+      mimeType: opts?.mimeType
+    }
+  }
+
+  async multipartUpload(
+    bucket: string,
+    key: string,
+    localPath: string,
+    opts?: {
+      partSize?: number
+      mimeType?: string
+      headers?: Record<string, string>
+      checkpoint?: unknown
+      onProgress?: (t: number, total: number) => void
+      onCheckpoint?: (cp: unknown) => void
+      token?: string
+    }
+  ): Promise<{ meta: ObjectMeta; checkpoint?: unknown }> {
+    const size = statSync(localPath).size
+    // 七牛大文件：SDK 表单上传（≤1GB，官方通道实测可用）；
+    // SDK 分片 v2（putFileV2）当前存在挂起问题，待官方修复后恢复断点续传（见技术文档已知限制）
+    const serverHash = await this.client.putFileWithHash(bucket, key, localPath, opts?.mimeType)
+    const localHash = await computeQetag(localPath)
+    if (serverHash && localHash && serverHash !== localHash) {
+      throw new Error(`七牛上传完整性校验失败：服务端 hash ${serverHash} 与本地 qetag ${localHash} 不一致`)
+    }
+    opts?.onProgress?.(size, size)
+    const meta = await this.headObject(bucket, key)
+    return { meta }
+  }
+
+  async copyObject(bucket: string, srcKey: string, dstKey: string): Promise<void> {
+    await this.client.copy(bucket, srcKey, dstKey)
+  }
+
+  async createFolder(bucket: string, key: string): Promise<void> {
+    const k = key.endsWith('/') ? key : `${key}/`
+    await this.client.createFolder(bucket, k)
+  }
+
+  async deleteObject(bucket: string, key: string): Promise<void> {
+    await this.client.deleteObject(bucket, key)
+  }
+
+  /** 批量删除：受限并发逐个删除（七牛 batch 单次 ≤1000，SDK 循环已足够） */
+  async deleteObjects(bucket: string, keys: string[]): Promise<void> {
+    const { runWithConcurrency } = await import('./util')
+    const results = await runWithConcurrency(keys, 4, async (key) => {
+      await this.client.deleteObject(bucket, key)
+      return key
+    })
+    const failed = results.filter((r) => r.error).map((r) => `${r.item}: ${String(r.error).slice(0, 80)}`)
+    if (failed.length) throw new Error(`七牛批量删除部分失败：${failed.slice(0, 5).join('; ')}`)
+  }
+
+  async generateTemporaryUrl(bucket: string, key: string, ttlSeconds: number): Promise<string> {
+    // 七牛 deadline 无固定上限（需求 10.3），限制最长 30 天防误用
+    return this.client.downloadUrl(bucket, key, ttlSeconds, 30 * 86400)
+  }
+
+  async restoreArchiveObject(bucket: string, key: string, days: number): Promise<void> {
+    await this.client.restoreAr(bucket, key, days)
+  }
+
+  async getRestoreState(bucket: string, key: string): Promise<RestoreState> {
+    return (await this.headObject(bucket, key)).restoreState ?? 'None'
+  }
+  // getBucketStat：七牛统计接口形态特殊，暂不实现（接口可选，UI 显示不支持）
+}

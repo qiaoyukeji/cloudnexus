@@ -1,0 +1,10 @@
+node_modules/
+out/
+dist/
+.mimosa/
+*.log
+tmp-dom.json
+.DS_Store
+tests/**/*.local.*
+*.local.json
+scripts/

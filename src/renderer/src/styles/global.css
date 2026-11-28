@@ -1,0 +1,335 @@
+/* ============================================================
+   云枢 CloudNexus 设计令牌 v2 —— 现代克制风
+   参考 Linear / 现代 SaaS 工作台：柔和底色、轻边框、小圆角、
+   悬浮微反馈、软色状态标签；信息密度优先，无大渐变无拟物。
+   ============================================================ */
+:root {
+  /* 主色：现代而克制的蓝（比 v1 略提亮度，仍属低饱和区间） */
+  --c-primary: #4f74c4;
+  --c-primary-hover: #5f82d4;
+  --c-primary-active: #3d5da3;
+  --c-success: #3e9160;
+  --c-warning: #d08a2e;
+  --c-danger: #d05055;
+
+  /* 表面与边框：更轻、更冷 */
+  --c-bg: #f5f6f8;
+  --c-panel: #ffffff;
+  --c-panel-sub: #f8f9fb;
+  --c-border: #e5e8ee;
+  --c-border-strong: #cfd5df;
+  --c-text: #24292f;
+  --c-text-sub: #6b7280;
+  --c-selected-bg: #eef3fb;
+
+  /* 阴影：替代硬边框，制造层次 */
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-md: 0 8px 24px rgba(17, 24, 39, 0.1);
+
+  /* Element Plus 令牌对齐 */
+  --el-color-primary: #4f74c4;
+  --el-color-primary-light-3: #6f8dd1;
+  --el-color-primary-light-5: #93a9dd;
+  --el-color-primary-light-7: #b7c5e8;
+  --el-color-primary-light-8: #cad3ee;
+  --el-color-primary-light-9: #e7ecf7;
+  --el-color-primary-dark-2: #3d5da3;
+  --el-color-success: #3e9160;
+  --el-color-warning: #d08a2e;
+  --el-color-danger: #d05055;
+  --el-color-error: #d05055;
+  --el-border-color: #e5e8ee;
+  --el-border-color-light: #eaedf2;
+  --el-border-color-lighter: #eff1f5;
+  --el-text-color-primary: #24292f;
+  --el-text-color-regular: #3c434e;
+  --el-text-color-secondary: #6b7280;
+  --el-fill-color-light: #f5f6f8;
+  --el-fill-color-lighter: #f8f9fb;
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #f5f6f8;
+  --el-font-size-base: 12px;
+  --el-font-size-small: 12px;
+  --el-font-size-extra-small: 11px;
+  --el-table-font-size: 12px;
+  --el-table-header-font-size: 12px;
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+  --el-box-shadow-light: var(--shadow-md);
+}
+
+html.dark {
+  --c-primary: #7292d1;
+  --c-primary-hover: #84a1d9;
+  --c-primary-active: #5d7fbe;
+  --c-success: #57a06c;
+  --c-warning: #d29a44;
+  --c-danger: #d16a6e;
+  --c-bg: #17191d;
+  --c-panel: #1f2227;
+  --c-panel-sub: #24272d;
+  --c-border: #30343c;
+  --c-border-strong: #3d424c;
+  --c-text: #dfe2e7;
+  --c-text-sub: #9aa1ac;
+  --c-selected-bg: #2a3547;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+  --el-color-primary: #7292d1;
+  --el-color-primary-light-3: #5877a9;
+  --el-color-primary-light-5: #465d85;
+  --el-color-primary-light-7: #3a4c6f;
+  --el-color-primary-light-8: #334361;
+  --el-color-primary-light-9: #2c3a55;
+  --el-color-primary-dark-2: #84a1d9;
+  --el-color-success: #57a06c;
+  --el-color-warning: #d29a44;
+  --el-color-danger: #d16a6e;
+  --el-color-error: #d16a6e;
+  --el-border-color: #30343c;
+  --el-border-color-light: #2b2f36;
+  --el-border-color-lighter: #272b32;
+  --el-text-color-primary: #dfe2e7;
+  --el-text-color-regular: #c4c9d1;
+  --el-text-color-secondary: #9aa1ac;
+  --el-fill-color-light: #24272d;
+  --el-fill-color-lighter: #1f2227;
+  --el-bg-color: #1f2227;
+  --el-bg-color-page: #17191d;
+}
+
+body {
+  margin: 0;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system,
+    'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+  color: var(--c-text);
+  background: var(--c-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 数字统一等宽对齐（大小/速度列），提升表格可读性 */
+.el-table, .statusbar, .sub-text { font-variant-numeric: tabular-nums; }
+
+/* ---------- 布局基础 ---------- */
+.app-shell { display: flex; flex-direction: row; height: 100vh; overflow: hidden; }
+.main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.workbench { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+
+/* 左侧竖向导航栏（活动条）：图标按钮 + 选中态左侧指示条 */
+.nav-rail {
+  width: 52px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  background: var(--c-panel);
+  border-right: 1px solid var(--c-border);
+}
+.rail-logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  margin-bottom: 10px;
+  box-shadow: var(--shadow-sm);
+}
+.rail-btn {
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--c-text-sub);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.rail-btn:hover { background: var(--c-panel-sub); color: var(--c-text); }
+.rail-btn.active {
+  background: var(--el-color-primary-light-9);
+  color: var(--c-primary);
+}
+.rail-btn.active::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--c-primary);
+}
+
+/* 三栏：白色面板 + 发丝分隔，面板自身不再加重边框 */
+.col-tree {
+  width: 240px; flex-shrink: 0;
+  border-right: 1px solid var(--c-border);
+  background: var(--c-panel);
+  overflow: auto; padding: 8px;
+  transition: width 0.15s ease;
+}
+.col-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--c-panel); }
+.col-right {
+  width: 280px; flex-shrink: 0;
+  border-left: 1px solid var(--c-border);
+  background: var(--c-panel);
+  overflow: auto; padding: 10px;
+}
+
+.panel-title {
+  font-size: 12px; font-weight: 600; color: var(--c-text);
+  padding: 4px 6px; display: flex; align-items: center; justify-content: space-between;
+}
+.sub-text { color: var(--c-text-sub); font-size: 11px; }
+
+/* 工具栏：白底幽灵按钮 + 悬浮浮起 */
+.file-toolbar {
+  display: flex; align-items: center; gap: 4px;
+  padding: 6px 8px;
+  background: var(--c-panel);
+  border-bottom: 1px solid var(--c-border);
+  flex-wrap: wrap;
+}
+.file-toolbar .el-button { border-radius: 6px; }
+.file-toolbar .el-button:not(.is-text):not(.el-button--danger):hover { box-shadow: var(--shadow-sm); }
+
+/* ---------- 组件层现代化覆盖 ---------- */
+
+/* 按钮：小圆角 + 统一微过渡 */
+.el-button { border-radius: 6px; transition: all 0.12s ease; }
+.el-button--primary { box-shadow: 0 1px 2px rgba(47, 84, 147, 0.22); }
+.el-button--primary:hover { box-shadow: 0 2px 6px rgba(47, 84, 147, 0.28); }
+.el-button--danger { --el-button-bg-color: var(--c-danger); --el-button-border-color: var(--c-danger); }
+.el-button.is-text { border-radius: 5px; }
+
+/* 标签：软色底（取文字色 10% 混合），去硬边框，圆角胶囊 */
+.el-tag {
+  border: none;
+  border-radius: 999px;
+  font-weight: 500;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  padding-inline: 8px;
+}
+
+/* 表格：去竖线，行悬浮浅蓝，表头轻量化 */
+.el-table { --el-table-border-color: transparent; }
+.el-table .el-table__cell { border-bottom: 1px solid var(--el-border-color-lighter); }
+.el-table th.el-table__cell {
+  background: var(--c-panel-sub);
+  font-weight: 600;
+  color: var(--c-text-sub);
+  border-bottom: 1px solid var(--c-border) !important;
+}
+.el-table--enable-row-hover .el-table__body tr:hover > td.el-table__cell {
+  background: var(--c-selected-bg);
+}
+.el-table .el-table__row { cursor: default; }
+
+/* 树：圆角节点 + 悬浮态 */
+.el-tree { background: transparent; }
+.el-tree .el-tree-node__content {
+  border-radius: 6px;
+  height: 28px;
+  transition: background-color 0.12s ease;
+}
+.el-tree .el-tree-node__content:hover { background: var(--c-panel-sub); }
+/* 账号节点悬浮时显示编辑/删除操作 */
+.node-actions { display: none; align-items: center; }
+.el-tree-node__content:hover .node-actions { display: inline-flex; }
+
+/* 弹窗：更大圆角 + 柔和投影；遮罩更轻 */
+.el-dialog { border-radius: 10px; box-shadow: var(--shadow-md); }
+.el-dialog__title { font-size: 14px; font-weight: 600; }
+.el-overlay { background-color: rgba(17, 24, 39, 0.42); }
+
+/* 进度条：更细更圆 */
+.el-progress-bar__outer { border-radius: 999px; }
+.el-progress-bar__inner { border-radius: 999px; }
+
+/* 输入控件圆角统一 */
+.el-input__wrapper, .el-select__wrapper, .el-textarea__inner { border-radius: 6px; }
+
+/* 抽屉/气泡卡片圆角 */
+.el-drawer { border-radius: 10px 0 0 10px; }
+.el-popper.is-light { border-radius: 8px; box-shadow: var(--shadow-md); }
+
+/* 任务面板 */
+.taskpanel {
+  flex-shrink: 0;
+  border-top: 1px solid var(--c-border);
+  background: var(--c-panel);
+  overflow: hidden;
+}
+
+/* 拖拽提示：更轻的现代虚线层 */
+.drop-hint {
+  position: absolute; inset: 8px; z-index: 5;
+  border: 1.5px dashed var(--c-primary);
+  border-radius: 8px;
+  background: rgba(79, 116, 196, 0.05);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--c-primary); font-size: 12px; pointer-events: none;
+}
+
+/* 失败任务高亮（左缘红条 + 淡红底） */
+.task-row-failed td { background: rgba(208, 80, 85, 0.07) !important; }
+.task-row-failed td:first-child { box-shadow: inset 2px 0 0 var(--c-danger); }
+
+/* 保留必要的过渡，其余关闭 */
+.el-button, .el-tag, .el-tree-node__content, a { transition: all 0.12s ease; }
+.el-popper { transition: none !important; }
+
+/* 滚动条：细、圆、悬浮加深的桌面化样式 */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb {
+  background: rgba(107, 114, 128, 0.32);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(107, 114, 128, 0.55); }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* 链接 */
+.ext-link { color: var(--c-primary); cursor: pointer; text-decoration: none; font-size: 11px; }
+.ext-link:hover { color: var(--c-primary-hover); text-decoration: underline; }
+
+/* 折叠后的树栏竖条 */
+.tree-strip {
+  height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--c-text-sub); cursor: pointer; font-size: 12px;
+  border-radius: 6px;
+}
+.tree-strip:hover { color: var(--c-primary); background: var(--c-selected-bg); }
+
+/* 状态栏 */
+.statusbar {
+  height: 26px; flex-shrink: 0;
+  display: flex; align-items: center; gap: 8px;
+  padding: 0 12px;
+  background: var(--c-panel);
+  border-top: 1px solid var(--c-border);
+  font-size: 11px; color: var(--c-text-sub);
+  user-select: none;
+}
+.sb-item { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.sb-sep { width: 1px; height: 12px; background: var(--c-border); margin: 0 2px; }
+.sb-dot { width: 6px; height: 6px; border-radius: 999px; display: inline-block; }
+.sb-dot.ok { background: var(--c-success); }
+.sb-dot.err { background: var(--c-danger); }
+
+/* 欢迎导览页的轻卡片（细边框 + 极浅阴影，非渐变大卡） */
+.feature-card {
+  display: flex; gap: 10px;
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--c-panel);
+  box-shadow: var(--shadow-sm);
+}
