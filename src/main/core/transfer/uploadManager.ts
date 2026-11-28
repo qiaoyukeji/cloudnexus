@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto'
 import { statSync } from 'fs'
 import { dirname } from 'path'
 import { getDriver } from '../drivers/registry'
-import { conflictRenameKey, errText } from '../drivers/util'
+import { conflictRenameKey, errText, isNotFoundError } from '../drivers/util'
 import {
   clearCheckpoint,
   getTask,
@@ -15,6 +15,7 @@ import {
 } from '../store/transferTasks'
 import type { AppSettings, ConflictPolicy, TaskStatus, TransferTask } from '@shared/types'
 import { emitTaskEvent, TASK_CHANNELS } from './taskEvents'
+import { logger } from '../logging/logger'
 
 interface PendingInput {
   accountId: string
@@ -78,12 +79,21 @@ export class UploadManager {
       // 冲突策略解析（需求 6.3.4）
       let key = task.key
       let exists = true
+      let seq = 0
       for (let attempt = 0; attempt < 100 && exists; attempt++) {
+        let headError: unknown = null
         try {
           await driver.headObject(task.bucket, key)
+        } catch (e) {
+          headError = e
+        }
+        if (!headError) {
           exists = true
-        } catch {
+        } else if (isNotFoundError(headError)) {
           exists = false
+        } else {
+          // 鉴权失败 / 网络抖动等不能当作「对象不存在」，直接失败，避免误判后无谓改名
+          throw headError
         }
         if (!exists) break
         if (task.conflictPolicy === 'skip') {
@@ -91,7 +101,9 @@ export class UploadManager {
           return
         }
         if (task.conflictPolicy === 'rename') {
-          key = conflictRenameKey(key)
+          // 序号递增且始终以原始 key 为基准
+          seq += 1
+          key = conflictRenameKey(task.key, seq)
         } else {
           break // overwrite
         }
@@ -138,7 +150,10 @@ export class UploadManager {
       if (action === 'pause') setStatus('paused')
       else if (action === 'cancel' || msg.includes('取消') || msg.includes('abort') || msg.includes('AbortError')) {
         setStatus('canceled')
-      } else setStatus('failed', msg)
+      } else {
+        logger.error('upload', `上传失败：${task.key}`, msg)
+        setStatus('failed', msg)
+      }
     } finally {
       this.running.delete(task.id)
       void this.kick()

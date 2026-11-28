@@ -34,6 +34,32 @@ export function sealBundle(plain: string, password: string): string {
   return JSON.stringify(file, null, 2)
 }
 
+/** scrypt 参数上限（防止恶意账号包用超大 N/r 耗尽内存，审计 P2-3） */
+const KDF_MAX_N = 1 << 20
+const KDF_MAX_R = 32
+const KDF_MAX_P = 16
+/** 内存上限：scrypt 约需 128 * N * r 字节 */
+const KDF_MAX_MEMORY = 1 << 30
+
+/** 校验账号包内声明的 scrypt 参数是否在安全范围内 */
+function assertKdfParams(kdf: BundleFile['kdf']): void {
+  const n = Number(kdf.n)
+  const r = Number(kdf.r)
+  const p = Number(kdf.p)
+  if (!Number.isInteger(n) || n < 1024 || n > KDF_MAX_N) {
+    throw new Error('账号包的 scrypt 参数不合法（N 超出允许范围）')
+  }
+  if (!Number.isInteger(r) || r < 1 || r > KDF_MAX_R) {
+    throw new Error('账号包的 scrypt 参数不合法（r 超出允许范围）')
+  }
+  if (!Number.isInteger(p) || p < 1 || p > KDF_MAX_P) {
+    throw new Error('账号包的 scrypt 参数不合法（p 超出允许范围）')
+  }
+  if (128 * n * r > KDF_MAX_MEMORY) {
+    throw new Error('账号包要求的内存过大，已拒绝导入')
+  }
+}
+
 /** 账号包文本 + 口令 → 明文载荷；口令错误/篡改由 GCM 认证失败捕获 */
 export function openBundle(text: string, password: string): string {
   let file: BundleFile
@@ -46,6 +72,8 @@ export function openBundle(text: string, password: string): string {
   if (!file.kdf?.salt || !file.cipher?.iv || !file.cipher?.tag || !file.ciphertext) {
     throw new Error('导入文件缺少加密字段')
   }
+  // 不信任文件内声明的 KDF 参数：先钳位校验，再用于派生密钥
+  assertKdfParams(file.kdf)
   const salt = Buffer.from(file.kdf.salt, 'base64')
   const iv = Buffer.from(file.cipher.iv, 'base64')
   const tag = Buffer.from(file.cipher.tag, 'base64')

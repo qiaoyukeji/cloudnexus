@@ -15,6 +15,7 @@ import {
 } from '@shared/types'
 import { QiniuClient } from './kodo/client'
 import { computeQetag } from './kodo/qetag'
+import { runWithConcurrency } from './util'
 
 function mapType(type: number): StorageClass {
   // 0 标准 / 1 低频 / 2 归档 / 3 深度归档 / 4 归档直读 / 5 智能分层（需求 10.3）
@@ -70,9 +71,9 @@ export class KodoDriver implements IStorageDriver {
       .map((f) => ({
         key: opts.prefix + f.name,
         size: f.size,
-        // 七牛 putTime 为 100 纳秒时间戳（需求 10.3）
+        // 七牛 putTime 为 100 纳秒时间戳（需求 10.3），client 已换算为秒
         lastModified: f.mtimeSec ? new Date(f.mtimeSec * 1000).toISOString() : '',
-        storageClass: 'Standard' as const,
+        storageClass: mapType(f.type ?? 0),
         mimeType: f.mimeType
       }))
     const prefixes = res.files.filter((f) => f.isFolder).map((f) => opts.prefix + f.name)
@@ -173,7 +174,6 @@ export class KodoDriver implements IStorageDriver {
 
   /** 批量删除：受限并发逐个删除（七牛 batch 单次 ≤1000，SDK 循环已足够） */
   async deleteObjects(bucket: string, keys: string[]): Promise<void> {
-    const { runWithConcurrency } = await import('./util')
     const results = await runWithConcurrency(keys, 4, async (key) => {
       await this.client.deleteObject(bucket, key)
       return key

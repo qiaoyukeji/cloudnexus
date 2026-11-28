@@ -4,7 +4,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Upload, Download, FolderAdd, Delete, Link, CopyDocument, Refresh, Plus,
-  View, Lightning, PieChart, DeleteFilled, Search, Document, ArrowRight, Edit
+  View, Lightning, PieChart, DeleteFilled, Search, Document, ArrowRight, Edit,
+  Coin, Collection, Cpu, Check
 } from '@element-plus/icons-vue'
 import { call, fmtSize, fmtTime } from '../api'
 import { store } from '../store'
@@ -30,6 +31,20 @@ const dirs = ref<string[]>([])
 const nextToken = ref<string>()
 const loading = ref(false)
 const selection = ref<Row[]>([])
+const tableRef = ref()
+
+/**
+ * 表格勾选回填（关键）：Element Plus 的 selection 列必须通过 @selection-change 取值。
+ * 原实现从未绑定该事件，selection 恒为空数组 → 批量删除/外链/复制/移动/下载全部不可用。
+ */
+function onSelectionChange(rows: Row[]): void {
+  selection.value = rows
+}
+
+function clearSelection(): void {
+  tableRef.value?.clearSelection()
+  selection.value = []
+}
 const policy = ref<ConflictPolicy>(DEFAULT_SETTINGS.conflictPolicy)
 const viewMode = ref<'list' | 'grid'>('list')
 const dragging = ref(false)
@@ -101,7 +116,7 @@ async function openBucket(accountId: string, bucket: string): Promise<void> {
   selAccountId.value = accountId
   selBucket.value = bucket
   prefix.value = ''
-  selection.value = []
+  clearSelection()
   // 状态栏展示当前账号 / Bucket
   const acc = accounts.value.find((a) => a.id === accountId)
   store.currentAccount = acc ? `${VENDOR_LABELS[acc.vendor]}·${acc.name}` : ''
@@ -111,7 +126,7 @@ async function openBucket(accountId: string, bucket: string): Promise<void> {
 
 async function enterDir(dir: string): Promise<void> {
   prefix.value = dir
-  selection.value = []
+  clearSelection()
   await listObjects(dir)
 }
 
@@ -148,8 +163,7 @@ const rows = computed<Row[]>(() => {
 })
 
 // 账号分组（需求 6.1.4）：按 label 分组展示
-const groups = computed(() => {
-  const g = new Map<string, AccountView[]>()
+const groups = computed(() => {  const g = new Map<string, AccountView[]>()
   for (const acc of accounts.value) {
     const k = acc.label?.trim() || '默认分组'
     if (!g.has(k)) g.set(k, [])
@@ -304,7 +318,7 @@ ${keys.slice(0, 5).join('\n')}${keys.length > 5 ? `\n... 等 ${keys.length} 个`
   )
   await call('objects:delete', { accountId: selAccountId.value, bucket: selBucket.value, keys })
   ElMessage.success(`已删除 ${keys.length} 个对象`)
-  selection.value = []
+  clearSelection()
   await refresh()
 }
 
@@ -469,6 +483,9 @@ function onTtl(ttl: number, key: string): void {
   void genLink(key, ttl)
 }
 
+/** 概览统计：账号数 / 空间数 / 当前目录对象数 / 已勾选数 */
+const bucketCount = computed(() => (selAccountId.value ? (buckets[selAccountId.value] ?? []).length : 0))
+
 function basenameOf(p: string): string {
   const i = Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/'))
   return i >= 0 ? p.slice(i + 1) : p
@@ -539,6 +556,38 @@ onMounted(() => void loadAccounts())
       @drop.prevent="onDrop"
     >
       <div v-if="dragging" class="drop-hint">松开鼠标上传到当前目录：{{ prefix || '/' }}（文件夹请用工具栏按钮）</div>
+
+      <!-- 概览统计卡片 -->
+      <div class="stat-grid" style="padding: 10px 12px 2px">
+        <div class="stat-card">
+          <div class="stat-ico"><el-icon :size="16"><Coin /></el-icon></div>
+          <div class="stat-body">
+            <div class="stat-val">{{ accounts.length }}</div>
+            <div class="stat-lbl">存储账号</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-ico ok"><el-icon :size="16"><Collection /></el-icon></div>
+          <div class="stat-body">
+            <div class="stat-val">{{ bucketCount }}</div>
+            <div class="stat-lbl">空间（Bucket）</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-ico"><el-icon :size="16"><Cpu /></el-icon></div>
+          <div class="stat-body">
+            <div class="stat-val">{{ items.length }}</div>
+            <div class="stat-lbl">当前目录对象</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-ico" :class="selection.length ? 'warn' : ''"><el-icon :size="16"><Check /></el-icon></div>
+          <div class="stat-body">
+            <div class="stat-val">{{ selection.length }}</div>
+            <div class="stat-lbl">已勾选</div>
+          </div>
+        </div>
+      </div>
 
       <div class="file-toolbar">
         <el-tooltip content="选择文件加入上传队列（冲突策略见右侧下拉）" placement="bottom">
@@ -613,7 +662,7 @@ onMounted(() => void loadAccounts())
         </el-tooltip>
       </div>
 
-      <div style="padding: 4px 8px; border-bottom: 1px solid var(--c-border); background: var(--c-panel-sub)">
+      <div class="crumb-bar">
         <el-breadcrumb separator="/" style="font-size: 12px">
           <el-breadcrumb-item>
             <a style="cursor: pointer" @click="enterDir('')">{{ selBucket ?? '未选择 Bucket' }}</a>
@@ -622,15 +671,20 @@ onMounted(() => void loadAccounts())
             <a style="cursor: pointer" @click="enterDir(prefix.split('/').filter(Boolean).slice(0, i + 1).join('/') + '/')">{{ s }}</a>
           </el-breadcrumb-item>
         </el-breadcrumb>
+        <div style="flex: 1" />
+        <span class="sub-text">{{ rows.length }} 项</span>
       </div>
 
       <div style="flex: 1; min-height: 0; overflow: auto">
         <el-table
           v-if="viewMode === 'list'"
+          ref="tableRef"
           v-loading="loading"
           :data="rows"
           size="small"
           height="100%"
+          row-key="key"
+          @selection-change="onSelectionChange"
           @row-click="selectRow"
         >
           <el-table-column type="selection" width="34" :selectable="(r: Row) => !r.isDir" />
@@ -671,16 +725,21 @@ onMounted(() => void loadAccounts())
             </template>
           </el-table-column>
         </el-table>
-        <div v-else style="display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; padding: 8px">
+        <div v-else class="tile-grid">
           <div
             v-for="r in rows"
             :key="r.key"
-            style="border: 1px solid var(--c-border); border-radius: 3px; padding: 10px; text-align: center; cursor: pointer; background: var(--c-panel)"
+            class="tile"
             @click="r.isDir ? enterDir(r.key.slice(4)) : openPreview(r.key)"
           >
-            <div style="font-size: 26px">{{ r.isDir ? '📁' : '📄' }}</div>
-            <div class="sub-text" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap" :title="r.name">{{ r.name }}</div>
-            <div class="sub-text">{{ r.isDir ? '目录' : fmtSize(r.size) }}</div>
+            <div class="tile-ico">{{ r.isDir ? '📁' : '📄' }}</div>
+            <div class="tile-name" :title="r.name">{{ r.name }}</div>
+            <div class="tile-meta">{{ r.isDir ? '目录' : fmtSize(r.size) }}</div>
+          </div>
+          <div v-if="!rows.length" class="empty-state" style="grid-column: 1 / -1">
+            <div class="empty-ico">🗂</div>
+            <div>当前目录为空</div>
+            <div class="sub-text">可拖拽文件到此处上传，或用工具栏「上传 / 传文件夹」</div>
           </div>
         </div>
       </div>

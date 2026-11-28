@@ -138,8 +138,11 @@ export class UpyunRestClient {
       method: 'PUT',
       headers,
       body: Readable.toWeb(stream) as never,
+      // Fetch 规范要求：以 ReadableStream 作为请求体时必须显式声明 duplex:'half'，
+      // 否则 undici / Chromium 都会抛「RequestInit: duplex option is required」
+      duplex: 'half',
       signal: opts?.signal
-    })
+    } as unknown as RequestInit)
     if (!res.ok) {
       const text = await res.text()
       throw new Error(`又拍云上传失败: HTTP ${res.status} ${text.slice(0, 200)}`)

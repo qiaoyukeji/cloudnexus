@@ -5,6 +5,7 @@ import { copyFile, mkdir, readFile, readdir, rename, rm, unlink, writeFile } fro
 import { join } from 'path'
 import { pipeline } from 'stream/promises'
 import { getDriver } from '../drivers/registry'
+import { listAllObjects } from '../drivers/listAll'
 import { errText, runWithConcurrency, toLongPath } from '../drivers/util'
 import { getSettings } from '../store/settings'
 import {
@@ -27,11 +28,13 @@ import { threeWayDiff, type RemoteEntry } from './differ'
 import { scanLocalDir, type LocalFileEntry } from './scanner'
 import { randomUUID } from 'crypto'
 import { emitTaskEvent, TASK_CHANNELS } from '../transfer/taskEvents'
+import { logger } from '../logging/logger'
 
 function conflictLocalPath(p: string): string {
   const dot = p.lastIndexOf('.')
   const sep = Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/'))
-  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 15)
+  // 去掉毫秒分隔点：20261128T101010.123 → 20261128T101010（否则会得到带双点的文件名）
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').replace(/\..*$/, '').slice(0, 14)
   const base = dot > sep ? p.slice(0, dot) : p
   const ext = dot > sep ? p.slice(dot) : ''
   return `${base}.conflict-${stamp}${ext}`
@@ -81,22 +84,23 @@ export class SyncEngine {
     filter: PathFilter
   ): Promise<Map<string, RemoteEntry>> {
     const result = new Map<string, RemoteEntry>()
-    let token: string | undefined
-    do {
-      const page = await driver.listObjects(bucket, { prefix: prefix || undefined, maxKeys: 1000 })
-      for (const item of page.items) {
-        if (item.key.endsWith('/')) continue // 目录占位对象
-        const rel = prefix && item.key.startsWith(prefix) ? item.key.slice(prefix.length) : item.key
-        if (!rel || rel.endsWith('/')) continue
-        if (!filter.match(rel)) continue
-        result.set(rel, {
-          size: item.size,
-          mtime: item.lastModified,
-          hash: item.contentHash ?? item.etag
-        })
+    // 统一走 listAllObjects：分页游标必须回传，否则 >1000 对象时会死循环
+    await listAllObjects(driver, bucket, {
+      prefix,
+      onPage: (pageItems) => {
+        for (const item of pageItems) {
+          if (item.key.endsWith('/')) continue // 目录占位对象
+          const rel = prefix && item.key.startsWith(prefix) ? item.key.slice(prefix.length) : item.key
+          if (!rel || rel.endsWith('/')) continue
+          if (!filter.match(rel)) continue
+          result.set(rel, {
+            size: item.size,
+            mtime: item.lastModified,
+            hash: item.contentHash ?? item.etag
+          })
+        }
       }
-      token = page.nextToken
-    } while (token)
+    })
     return result
   }
 
@@ -147,107 +151,120 @@ export class SyncEngine {
     }
     if (!task.enabled && !opts?.preview) throw new Error('任务已停用')
 
-    const settings = getSettings()
-    const driver = getDriver(task.accountId)
-    const local = this.scanLocal(task)
-    const remote = await this.listRemoteAll(
-      driver,
-      task.bucket,
-      task.remotePrefix,
-      new PathFilter({ include: task.includePatterns, exclude: task.excludePatterns })
-    )
-    const snapshot = loadSnapshot(taskId)
-    const plan = threeWayDiff(local, remote, snapshot, {
-      mode: task.mode,
-      mirrorDelete: task.mirrorDelete,
-      propagateDelete: task.propagateDelete
-    })
-
-    if (opts?.preview) return { plan }
-
-    // ---------- 执行 ----------
-    if (this.running.has(taskId)) throw new Error('该同步任务正在运行中（互斥）')
-    this.running.add(taskId)
-    const runId = randomUUID()
-    const startedAt = new Date().toISOString()
-    const summary: SyncRunSummary = {
-      startedAt,
-      finishedAt: '',
-      uploaded: 0,
-      downloaded: 0,
-      deletedRemote: 0,
-      deletedLocal: 0,
-      conflicts: 0,
-      failed: 0,
-      skipped: 0,
-      bytesTransferred: 0
+    // 互斥：「检查 + 占位」必须在入口一次性完成，中间不可有 await。
+    // 原实现把检查放在两次 await 之后，并发点击「运行」可同时进入同一任务，破坏快照语义。
+    const isPreview = !!opts?.preview
+    if (!isPreview) {
+      if (this.running.has(taskId)) throw new Error('该同步任务正在运行中（互斥）')
+      this.running.add(taskId)
     }
-    setTaskLocked(taskId, true)
-    let fatal = false
-    // 冲突裁决：调用方覆盖 > 任务级 > 全局默认（需求 6.5.5）
-    const resolve: ConflictResolve =
-      opts?.conflictResolve ?? task.conflictResolve ?? settings.syncConflictResolve ?? 'newer'
+
     try {
-      const results = await runWithConcurrency(plan, 2, async (entry) => {
-        return this.executeEntry(task, driver, entry, settings, resolve, runId)
+      const settings = getSettings()
+      const driver = getDriver(task.accountId)
+      const local = this.scanLocal(task)
+      const remote = await this.listRemoteAll(
+        driver,
+        task.bucket,
+        task.remotePrefix,
+        new PathFilter({ include: task.includePatterns, exclude: task.excludePatterns })
+      )
+      const snapshot = loadSnapshot(taskId)
+      const plan = threeWayDiff(local, remote, snapshot, {
+        mode: task.mode,
+        mirrorDelete: task.mirrorDelete,
+        propagateDelete: task.propagateDelete
       })
-      for (const r of results) {
-        if (r.error) summary.failed++
-        else if (r.result) {
-          const { ok, bytes, action } = r.result
-          if (!ok) summary.skipped++
-          else {
-            switch (action) {
-              case 'upload':
-                summary.uploaded++
-                summary.bytesTransferred += bytes ?? 0
-                break
-              case 'download':
-                summary.downloaded++
-                summary.bytesTransferred += bytes ?? 0
-                break
-              case 'deleteRemote':
-                summary.deletedRemote++
-                break
-              case 'deleteLocal':
-                summary.deletedLocal++
-                break
-              case 'conflict':
-                summary.conflicts++
-                break
+
+      if (isPreview) return { plan }
+
+      // ---------- 执行 ----------
+      const runId = randomUUID()
+      const startedAt = new Date().toISOString()
+      const summary: SyncRunSummary = {
+        startedAt,
+        finishedAt: '',
+        uploaded: 0,
+        downloaded: 0,
+        deletedRemote: 0,
+        deletedLocal: 0,
+        conflicts: 0,
+        failed: 0,
+        skipped: 0,
+        bytesTransferred: 0
+      }
+      setTaskLocked(taskId, true)
+      let fatal = false
+      // 冲突裁决：调用方覆盖 > 任务级 > 全局默认（需求 6.5.5）
+      const resolve: ConflictResolve =
+        opts?.conflictResolve ?? task.conflictResolve ?? settings.syncConflictResolve ?? 'newer'
+      try {
+        const results = await runWithConcurrency(plan, 2, async (entry) => {
+          return this.executeEntry(task, driver, entry, settings, resolve, runId)
+        })
+        for (const r of results) {
+          if (r.error) summary.failed++
+          else if (r.result) {
+            const { ok, failed, bytes, action } = r.result
+            if (!ok) {
+              // 必须区分「跳过」与「失败」：原实现一律计入 skipped，导致 UI 的失败数恒为 0
+              if (failed) summary.failed++
+              else summary.skipped++
+            } else {
+              switch (action) {
+                case 'upload':
+                  summary.uploaded++
+                  summary.bytesTransferred += bytes ?? 0
+                  break
+                case 'download':
+                  summary.downloaded++
+                  summary.bytesTransferred += bytes ?? 0
+                  break
+                case 'deleteRemote':
+                  summary.deletedRemote++
+                  break
+                case 'deleteLocal':
+                  summary.deletedLocal++
+                  break
+                case 'conflict':
+                  summary.conflicts++
+                  break
+              }
             }
           }
         }
-      }
-    } catch (e) {
-      fatal = true
-      throw e
-    } finally {
-      this.running.delete(taskId)
-      summary.finishedAt = new Date().toISOString()
-      try {
-        // 重建快照：以执行后的两侧现状为准（自愈式基准更新）
-        const localAfter = this.scanLocal(task)
-        const remoteAfter = await this.listRemoteAll(
-          driver,
-          task.bucket,
-          task.remotePrefix,
-          new PathFilter({ include: task.includePatterns, exclude: task.excludePatterns })
-        )
-        saveSnapshot(taskId, this.buildSnapshotEntries(localAfter, remoteAfter))
-      } catch {
-        // 快照重建失败 → 锁定任务（bisync .lst-err 语义）
+      } catch (e) {
         fatal = true
+        logger.error('sync', `同步任务执行异常：${task.name}`, errText(e))
+        throw e
+      } finally {
+        summary.finishedAt = new Date().toISOString()
+        try {
+          // 重建快照：以执行后的两侧现状为准（自愈式基准更新）
+          const localAfter = this.scanLocal(task)
+          const remoteAfter = await this.listRemoteAll(
+            driver,
+            task.bucket,
+            task.remotePrefix,
+            new PathFilter({ include: task.includePatterns, exclude: task.excludePatterns })
+          )
+          saveSnapshot(taskId, this.buildSnapshotEntries(localAfter, remoteAfter))
+        } catch {
+          // 快照重建失败 → 锁定任务（bisync .lst-err 语义）
+          fatal = true
+        }
+        if (fatal) {
+          setTaskLocked(taskId, true)
+        } else {
+          markRunFinished(taskId, summary)
+        }
+        emitTaskEvent(TASK_CHANNELS.syncDone, { taskId, summary })
+        this.onRunFinish?.(taskId)
       }
-      if (fatal) {
-        setTaskLocked(taskId, true)
-      } else {
-        markRunFinished(taskId, summary)
-      }
-      emitTaskEvent(TASK_CHANNELS.syncDone, { taskId, summary })
-      this.onRunFinish?.(taskId)
+      return { plan, summary }
+    } finally {
+      if (!isPreview) this.running.delete(taskId)
     }
-    return { plan, summary }
   }
 
   private async executeEntry(
@@ -257,7 +274,7 @@ export class SyncEngine {
     settings: AppSettings,
     conflictResolve: ConflictResolve,
     runId: string
-  ): Promise<{ ok: boolean; bytes?: number; action: SyncDiffEntry['action'] }> {
+  ): Promise<{ ok: boolean; failed?: boolean; bytes?: number; action: SyncDiffEntry['action'] }> {
     const log = (status: 'ok' | 'failed' | 'skipped', bytes?: number, error?: string): void => {
       writeRunLog(runId, task.id, { ...entry, status, bytes, error })
       emitTaskEvent(TASK_CHANNELS.syncLog, { taskId: task.id, runId, entry: { ...entry, status, error } })
@@ -343,7 +360,8 @@ export class SyncEngine {
       }
     } catch (e) {
       log('failed', undefined, errText(e))
-      return { ok: false, action: entry.action }
+      // 标记为「失败」而非「跳过」：否则统计里的失败数恒为 0，运维看不到真实故障
+      return { ok: false, failed: true, action: entry.action }
     }
   }
 
@@ -405,6 +423,18 @@ export class SyncEngine {
     const tmp = `${destPath}.syncing`
     const stream = await driver.getObjectStream(bucket, key)
     await pipeline(stream as never, createWriteStream(toLongPath(tmp)))
+    // 完整性校验：落地字节数必须与远端一致才允许覆盖本地文件。
+    // 否则远端返回空内容（如驱动缺陷）时，会把本地文件替换成 0 字节造成数据损坏。
+    try {
+      const head = await driver.headObject(bucket, key)
+      const written = statSync(toLongPath(tmp)).size
+      if (head.size > 0 && written !== head.size) {
+        throw new Error(`同步下载校验失败：落地 ${written} 字节 ≠ 远端 ${head.size} 字节`)
+      }
+    } catch (e) {
+      await rm(toLongPath(tmp), { force: true }).catch(() => {})
+      throw e
+    }
     await rename(toLongPath(tmp), toLongPath(destPath))
   }
 }
