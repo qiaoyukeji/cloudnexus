@@ -1,9 +1,12 @@
 // IPC 全量接线（主进程 handlers）
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'fs'
+import { isAbsolute, join, relative, resolve } from 'path'
 import type { IpcResult, ObjectMeta, RecycleEntry } from '@shared/types'
+import { isAllowedChannel } from '@shared/ipcChannels'
+import { assertSafeExternalUrl } from '@shared/urlPolicy'
 import { createDriver, getDriver, invalidateDriver } from './core/drivers/registry'
+import { listAllObjects } from './core/drivers/listAll'
 import { errText, mimeFromExt, runWithConcurrency, streamToBuffer, toLongPath } from './core/drivers/util'
 import {
   clearRecycle,
@@ -20,6 +23,7 @@ import {
   updateAccount
 } from './core/store/accounts'
 import { getSettings, updateSettings } from './core/store/settings'
+import { setLogLevel } from './core/logging/logger'
 import type { DownloadManager } from './core/transfer/downloadManager'
 import type { UploadManager } from './core/transfer/uploadManager'
 import {
@@ -66,8 +70,20 @@ function fail(error: unknown): IpcResult<never> {
   return { ok: false, error: errText(error) }
 }
 
+/** 校验目标路径是否位于目录内（防止云端 key 里的 ../ 造成目录穿越写入） */
+function isInsideDir(dir: string, target: string): boolean {
+  const d = resolve(toLongPath(dir))
+  const t = resolve(toLongPath(target))
+  const rel = relative(d, t)
+  return !!rel && !rel.startsWith('..') && !isAbsolute(rel)
+}
+
 export function registerIpc(ctx: IpcContext): void {
   const handle = (channel: string, fn: (payload: any) => Promise<unknown> | unknown): void => {
+    // 通道白名单：新增通道若未登记到 src/shared/ipcChannels.ts，此处直接抛错
+    if (!isAllowedChannel(channel)) {
+      throw new Error(`IPC 通道未登记到白名单：${channel}`)
+    }
     ipcMain.handle(channel, async (_e, payload) => {
       try {
         return ok(await fn(payload))
@@ -101,6 +117,15 @@ export function registerIpc(ctx: IpcContext): void {
     deleteAccount(p.id)
     invalidateDriver(p.id)
     return true
+  })
+  /**
+   * 明文查看凭据：仅在用户于账号编辑弹窗中主动点击「显示密钥」时调用。
+   * 凭据只经 IPC 返回到渲染层内存，不落盘、不写日志。
+   */
+  handle('accounts:reveal', (p: { id: string }) => {
+    const creds = getDecryptedCredentials(p.id)
+    if (!creds) throw new Error('账号不存在或凭据解密失败')
+    return creds
   })
   handle('accounts:test', (p) => {
     const driver = createDriver(p.credentials)
@@ -248,13 +273,26 @@ export function registerIpc(ctx: IpcContext): void {
       const filter = new PathFilter({ include: [], exclude: DEFAULT_EXCLUDES })
       const entries: Array<{ accountId: string; bucket: string; key: string; localPath: string }> = []
       const walk = (abs: string, rel: string): void => {
-        for (const name of readdirSync(abs)) {
+        let names: string[]
+        try {
+          names = readdirSync(abs)
+        } catch {
+          return // 无权限目录：跳过，而不是让整个文件夹上传失败
+        }
+        for (const name of names) {
           const a = join(abs, name)
           const r = rel ? `${rel}/${name}` : name
-          const st = statSync(a)
+          let st: ReturnType<typeof lstatSync>
+          try {
+            // 用 lstat 而非 stat：不跟随符号链接，避免软链成环导致无限递归
+            st = lstatSync(a)
+          } catch {
+            continue // 单个条目出错不影响整体
+          }
+          if (st.isSymbolicLink()) continue
           if (st.isDirectory()) {
             if (filter.canEnterDir(r)) walk(a, r)
-          } else if (filter.match(r)) {
+          } else if (st.isFile() && filter.match(r)) {
             entries.push({
               accountId: p.accountId,
               bucket: p.bucket,
@@ -285,22 +323,26 @@ export function registerIpc(ctx: IpcContext): void {
       const driver = getDriver(p.accountId)
       const inputs: Array<{ accountId: string; bucket: string; key: string; savePath: string; size: number }> = []
       const collect = async (): Promise<void> => {
-        let token: string | undefined
-        do {
-          const page = await driver.listObjects(p.bucket, { prefix: p.prefix || undefined, maxKeys: 1000 })
-          for (const item of page.items) {
-            if (item.key.endsWith('/')) continue
-            const rel = item.key.startsWith(p.prefix) && p.prefix ? item.key.slice(p.prefix.length) : item.key
-            inputs.push({
-              accountId: p.accountId,
-              bucket: p.bucket,
-              key: item.key,
-              savePath: join(toLongPath(p.saveDir), rel.replace(/\//g, '\\')),
-              size: item.size
-            })
+        // 统一走 listAllObjects：分页游标必须回传，否则 >1000 对象时会死循环
+        await listAllObjects(driver, p.bucket, {
+          prefix: p.prefix,
+          onPage: (pageItems) => {
+            for (const item of pageItems) {
+              if (item.key.endsWith('/')) continue
+              const rel = item.key.startsWith(p.prefix) && p.prefix ? item.key.slice(p.prefix.length) : item.key
+              const savePath = join(toLongPath(p.saveDir), rel.replace(/\//g, '\\'))
+              // 目录穿越防护：云端 key 中的 ../ 不得写到目标目录之外
+              if (!isInsideDir(p.saveDir, savePath)) continue
+              inputs.push({
+                accountId: p.accountId,
+                bucket: p.bucket,
+                key: item.key,
+                savePath,
+                size: item.size
+              })
+            }
           }
-          token = page.nextToken
-        } while (token)
+        })
       }
       return collect().then(() => {
         if (!inputs.length) throw new Error('该前缀下没有可下载的对象')
@@ -353,10 +395,11 @@ export function registerIpc(ctx: IpcContext): void {
     'objects:batchCopy',
     async (p: { accountId: string; bucket: string; srcKeys: string[]; dstPrefix: string; move: boolean }) => {
       const driver = getDriver(p.accountId)
-      const dstPrefix = p.dstPrefix.replace(/^\/+/, '').replace(/\/+$/, '') + '/'
+      // 目标前缀为空 = 桶根：原实现会拼出 "/" 前缀，导致目标 key 变成 "/name"
+      const dstPrefix = p.dstPrefix.replace(/^\/+/, '').replace(/\/+$/, '')
       const results = await runWithConcurrency(p.srcKeys, 4, async (srcKey: string) => {
         const name = srcKey.split('/').pop() ?? srcKey
-        const dstKey = dstPrefix + name
+        const dstKey = dstPrefix ? `${dstPrefix}/${name}` : name
         if (dstKey === srcKey) return { srcKey, dstKey, skipped: true as const }
         await driver.copyObject(p.bucket, srcKey, dstKey)
         if (p.move) await driver.deleteObject(p.bucket, srcKey)
@@ -382,18 +425,20 @@ export function registerIpc(ctx: IpcContext): void {
       if (res.canceled || !res.filePath) return { count: 0, savePath: '' }
       const driver = getDriver(p.accountId)
       const lines: string[] = ['key,size(bytes),storageClass,lastModified,mimeType']
-      let token: string | undefined
       let count = 0
-      do {
-        const page = await driver.listObjects(p.bucket, { prefix: p.prefix || undefined, maxKeys: 1000 })
-        for (const it of page.items) {
-          count++
-          lines.push(
-            `"${it.key.replace(/"/g, '""')}",${it.size},${it.storageClass ?? ''},${it.lastModified},"${(it.mimeType ?? '').replace(/"/g, '""')}"`
-          )
+      // 统一走 listAllObjects：分页游标必须回传
+      await listAllObjects(driver, p.bucket, {
+        prefix: p.prefix,
+        maxItems: 100000,
+        onPage: (pageItems) => {
+          for (const it of pageItems) {
+            count++
+            lines.push(
+              `"${it.key.replace(/"/g, '""')}",${it.size},${it.storageClass ?? ''},${it.lastModified},"${(it.mimeType ?? '').replace(/"/g, '""')}"`
+            )
+          }
         }
-        token = page.nextToken
-      } while (token && count < 100000)
+      })
       writeFileSync(toLongPath(res.filePath), '\ufeff' + lines.join('\n'), 'utf-8')
       return { count, savePath: res.filePath }
     }
@@ -410,20 +455,22 @@ export function registerIpc(ctx: IpcContext): void {
           : new RegExp(p.keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
       const kw = p.keyword.toLowerCase()
       const cap = p.maxResults ?? 500
-      let token: string | undefined
       let scanned = 0
       const out: ObjectMeta[] = []
-      do {
-        const page = await driver.listObjects(p.bucket, { prefix: p.prefix || undefined, maxKeys: 1000 })
-        for (const it of page.items) {
-          scanned++
-          const name = p.prefix && it.key.startsWith(p.prefix) ? it.key.slice(p.prefix.length) : it.key
-          const hit = p.mode === 'wildcard' ? re.test(name) : name.toLowerCase().includes(kw)
-          if (hit && out.length < cap) out.push(it)
+      // 统一走 listAllObjects：分页游标必须回传
+      const listed = await listAllObjects(driver, p.bucket, {
+        prefix: p.prefix,
+        maxItems: 50000,
+        onPage: (pageItems) => {
+          for (const it of pageItems) {
+            scanned++
+            const name = p.prefix && it.key.startsWith(p.prefix) ? it.key.slice(p.prefix.length) : it.key
+            const hit = p.mode === 'wildcard' ? re.test(name) : name.toLowerCase().includes(kw)
+            if (hit && out.length < cap) out.push(it)
+          }
         }
-        token = page.nextToken
-      } while (token && out.length < cap && scanned < 50000)
-      return { items: out, scanned, truncated: token !== undefined }
+      })
+      return { items: out, scanned, truncated: listed.truncated }
     }
   )
 
@@ -496,6 +543,8 @@ export function registerIpc(ctx: IpcContext): void {
   handle('settings:get', () => getSettings())
   handle('settings:set', (p) => {
     const merged = updateSettings(p)
+    // 日志级别设置立即生效（审计 P1-15）
+    setLogLevel(merged.logLevel)
     ctx.watcher.syncAll()
     void applyProxySettings(merged.proxy)
     return merged
@@ -529,31 +578,7 @@ export function registerIpc(ctx: IpcContext): void {
 
   /** 打开外部链接（密钥管理页等官方 URL）：仅允许 http/https，拒绝内网/环回地址 */
   handle('app:openExternal', (p: { url: string }) => {
-    let u: URL
-    try {
-      u = new URL(p.url)
-    } catch {
-      throw new Error('无效的链接')
-    }
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') {
-      throw new Error('仅允许 http/https 链接')
-    }
-    const host = u.hostname.toLowerCase()
-    if (
-      host === 'localhost' ||
-      host.endsWith('.localhost') ||
-      host === '127.0.0.1' ||
-      host === '0.0.0.0' ||
-      host === '::1' ||
-      host === '[::1]' ||
-      /^10\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal')
-    ) {
-      throw new Error('不允许打开内网地址')
-    }
+    assertSafeExternalUrl(p.url)
     void shell.openExternal(p.url)
     return true
   })

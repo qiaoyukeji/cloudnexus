@@ -70,9 +70,9 @@ export class KodoDriver implements IStorageDriver {
       .map((f) => ({
         key: opts.prefix + f.name,
         size: f.size,
-        // 七牛 putTime 为 100 纳秒时间戳（需求 10.3）
+        // 七牛 putTime 为 100 纳秒时间戳（需求 10.3），client 已换算为秒
         lastModified: f.mtimeSec ? new Date(f.mtimeSec * 1000).toISOString() : '',
-        storageClass: 'Standard' as const,
+        storageClass: mapType(f.type ?? 0),
         mimeType: f.mimeType
       }))
     const prefixes = res.files.filter((f) => f.isFolder).map((f) => opts.prefix + f.name)

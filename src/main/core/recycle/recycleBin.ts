@@ -1,7 +1,7 @@
 // 同步回收站服务（需求 6.5.4 软删除回收站的三期管理能力：列表/还原/彻底删除/清空）
 // 目录结构：<binDir>/<yyyyMMdd>/<runId>/<相对路径>，manifest.json 记录原始绝对路径
 import { mkdir, readFile, readdir, rename, rm, stat, copyFile, unlink } from 'fs/promises'
-import { join, dirname } from 'path'
+import { isAbsolute, join, dirname, relative, resolve } from 'path'
 import { toLongPath } from '../drivers/util'
 
 export interface RecycleEntry {
@@ -19,10 +19,24 @@ interface ManifestItem {
   originalAbs: string
 }
 
+/**
+ * 回收站内路径拼接（审计 P2-5）。
+ * 原实现用字符串前缀比较，recycle 与 recycleEvil 这类同前缀兄弟目录可被绕过；
+ * 这里改为规范化后的相对路径判定，必须严格位于 binDir 之内。
+ */
 function safeJoin(binDir: string, ...parts: string[]): string {
-  const p = join(binDir, ...parts)
-  if (!p.startsWith(binDir)) throw new Error('路径越界')
+  const root = resolve(binDir)
+  const p = resolve(join(root, ...parts))
+  const rel = relative(root, p)
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) throw new Error('路径越界')
   return p
+}
+
+/** 判断目标是否严格位于目录内部 */
+function isInside(rootDir: string, target: string): boolean {
+  const root = resolve(rootDir)
+  const rel = relative(root, resolve(target))
+  return !!rel && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
 /** 列出回收站全部条目 */
@@ -96,10 +110,8 @@ export async function restoreRecycleEntry(binDir: string, entry: RecycleEntry): 
 /** 彻底删除条目（必须位于回收站目录内） */
 export async function deleteRecycleEntries(binDir: string, currentAbsList: string[]): Promise<void> {
   for (const abs of currentAbsList) {
-    const norm = abs.replace(/\\/g, '/')
-    const root = binDir.replace(/\\/g, '/')
-    if (!norm.startsWith(root)) throw new Error('路径越界：仅允许删除回收站内文件')
-    await rm(abs, { force: true })
+    if (!isInside(binDir, abs)) throw new Error('路径越界：仅允许删除回收站内文件')
+    await rm(resolve(abs), { force: true })
   }
 }
 

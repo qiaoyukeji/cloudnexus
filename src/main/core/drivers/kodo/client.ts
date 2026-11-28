@@ -7,12 +7,13 @@ import { createReadStream, statSync } from 'fs'
 import { Readable } from 'stream'
 import { counterStream } from '../util'
 import { urlsafeBase64 } from './qetag'
+import { putTimeToSeconds } from './time'
 
 const UC_URL = 'https://uc.qiniuapi.com'
 const QUERY_URL = 'https://api.qiniu.com/v4/query'
 
 export interface RestListResult {
-  files: Array<{ name: string; isFolder: boolean; size: number; mtimeSec: number; mimeType?: string }>
+  files: Array<{ name: string; isFolder: boolean; size: number; mtimeSec: number; mimeType?: string; type?: number }>
   iter?: string
 }
 
@@ -32,6 +33,8 @@ function statSize(localPath: string): number {
 interface ListResult {
   marker?: string
   items?: Array<{ key: string; hash?: string; fsize: number; mimeType?: string; type?: number; putTime: number }>
+  /** 带 delimiter 时返回的公共前缀（即目录），不含 delimiter 时不返回 */
+  commonPrefixes?: string[]
 }
 
 interface StatResult {
@@ -103,18 +106,35 @@ export class QiniuClient {
     }
     const { body } = await sdkCall<ListResult>((done) => this.bm.listPrefix(bucket, opts, done))
     const files: RestListResult['files'] = []
+    const seen = new Set<string>()
     for (const it of body?.items ?? []) {
+      const name = it.key.slice(dirPath.length)
       if (it.key.endsWith('/')) {
-        files.push({ name: it.key.slice(dirPath.length), isFolder: true, size: 0, mtimeSec: 0 })
+        if (!seen.has(name)) {
+          seen.add(name)
+          files.push({ name, isFolder: true, size: 0, mtimeSec: 0 })
+        }
         continue
       }
+      if (seen.has(name)) continue
+      seen.add(name)
       files.push({
-        name: it.key.slice(dirPath.length),
+        name,
         isFolder: false,
         size: it.fsize,
-        mtimeSec: it.putTime / 10000,
-        mimeType: it.mimeType
+        // 七牛 putTime 单位为 100 纳秒 → 换算为秒需除以 1e7（除以 1e4 得到的是毫秒，量纲会差 1000 倍）
+        mtimeSec: putTimeToSeconds(it.putTime),
+        mimeType: it.mimeType,
+        type: it.type
       })
+    }
+    // 目录信息来自 commonPrefixes（SDK 类型定义：commonPrefixes?: string[]，
+    // 「公共前缀的数组，如没有指定 delimiter 参数则不返回」），不解析会导致所有对象平铺、无法进入子目录
+    for (const p of body?.commonPrefixes ?? []) {
+      const name = dirPath && p.startsWith(dirPath) ? p.slice(dirPath.length) : p
+      if (!name || seen.has(name)) continue
+      seen.add(name)
+      files.push({ name, isFolder: true, size: 0, mtimeSec: 0 })
     }
     return { files, iter: body?.marker || undefined }
   }
@@ -132,7 +152,8 @@ export class QiniuClient {
     }
     return {
       size: st.fsize,
-      dateSec: st.putTime / 10000,
+      // putTime 单位为 100 纳秒 → 秒
+      dateSec: putTimeToSeconds(st.putTime),
       mimeType: st.mimeType,
       hash: st.hash,
       md5: st.md5,

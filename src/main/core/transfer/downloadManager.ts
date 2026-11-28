@@ -1,7 +1,7 @@
 // 下载任务管理器：断点续传（.part + checkpoint）、冲突策略、限速、完整性校验（需求 6.4）
 import { randomUUID } from 'crypto'
 import { createWriteStream } from 'fs'
-import { mkdir, rename, stat } from 'fs/promises'
+import { mkdir, rename, rm, stat } from 'fs/promises'
 import { getDriver } from '../drivers/registry'
 import { errText, toLongPath } from '../drivers/util'
 import {
@@ -14,6 +14,8 @@ import {
   updateTaskStatus
 } from '../store/transferTasks'
 import { SpeedLimiter } from './speedLimiter'
+import { planResume, writtenBytes } from './resume'
+import { logger } from '../logging/logger'
 import type { AppSettings, ConflictPolicy, TaskStatus, TransferTask } from '@shared/types'
 import { emitTaskEvent, TASK_CHANNELS } from './taskEvents'
 
@@ -28,24 +30,37 @@ interface PendingInput {
 
 type RequestedAction = 'cancel' | 'pause'
 
-/** 本地文件同名自动重命名：foo.txt -> foo (2).txt */
-function localConflictPath(p: string): string {
+/** 本地文件同名自动重命名：foo.txt -> foo (2).txt（序号由调用方递增，基准名保持不变） */
+function localConflictPath(p: string, seq: number): string {
   const dot = p.lastIndexOf('.')
   const sep = Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/'))
   const base = dot > sep ? p.slice(0, dot) : p
   const ext = dot > sep ? p.slice(dot) : ''
-  for (let n = 1; n < 1000; n++) {
-    return `${base} (${n})${ext}`
-  }
-  return `${base} (${Date.now()})${ext}`
+  return `${base} (${seq})${ext}`
 }
 
 export class DownloadManager {
   private running = new Map<string, string>()
   private requested = new Map<string, RequestedAction>()
   private kicking = false
+  /** 全局共享令牌桶：限速应是「总速率」，每任务各建一份会让 N 并发变成 N 倍速 */
+  private limiter: SpeedLimiter | null = null
+  private limiterKbps = 0
 
   constructor(private getSettings: () => AppSettings) {}
+
+  private getLimiter(kbps: number): SpeedLimiter | null {
+    if (kbps <= 0) {
+      this.limiter = null
+      this.limiterKbps = 0
+      return null
+    }
+    if (!this.limiter || this.limiterKbps !== kbps) {
+      this.limiter = new SpeedLimiter(kbps)
+      this.limiterKbps = kbps
+    }
+    return this.limiter
+  }
 
   enqueue(inputs: PendingInput[]): TransferTask[] {
     const tasks = inputs.map((i) =>
@@ -96,34 +111,57 @@ export class DownloadManager {
           return
         }
         if (task.conflictPolicy === 'rename') {
-          for (let n = 0; n < 100; n++) {
-            const candidate = localConflictPath(finalPath)
+          // 递增序号找出第一个不存在的候选名（原实现永远只产出 "(1)"，且会把已存在的名字继续用下去）
+          let candidate = ''
+          for (let n = 1; n < 1000; n++) {
+            candidate = localConflictPath(finalPath, n)
             try {
               await stat(toLongPath(candidate))
-              finalPath = candidate
             } catch {
-              finalPath = candidate
-              break
+              break // 找到了空闲名
             }
           }
+          finalPath = candidate
         }
       } catch {
         // 目标不存在，OK
       }
       await mkdir(dirnameSafe(finalPath), { recursive: true })
 
-      // 断点续传：.part 文件 + checkpoint.bytes
+      // 断点续传：以 .part 文件的【实际大小】为唯一基准。
+      // 原实现用 checkpoint.bytes（因 300ms 上报节流而偏小）作基准，既会让 Range 起点
+      // 与 append 位置错位写出损坏文件，又让「written = done + 文件大小」的校验恒不成立。
       const partPath = `${toLongPath(finalPath)}.part`
       const cp = (getTask(task.id)?.checkpoint ?? null) as { bytes?: number; finalPath?: string } | null
-      let done = cp?.bytes ?? 0
-      if (cp?.finalPath && cp.finalPath !== finalPath) done = 0 // 重命名后从头
-      const usePart = done > 0
+      let partBytes = await fileSizeOf(partPath)
+      if (cp?.finalPath && cp.finalPath !== finalPath) {
+        // 目标路径已变更（重命名策略）：旧的 .part 不再适用，丢弃重来
+        try {
+          await rm(partPath, { force: true })
+        } catch {
+          /* 忽略删除失败 */
+        }
+        partBytes = 0
+      }
+      const plan = planResume(partBytes, task.size)
+      if (plan.stale) {
+        // 远端对象比 .part 还小（远端被替换成了更小的文件）→ 丢弃分片，从头来
+        try {
+          await rm(partPath, { force: true })
+        } catch {
+          /* 忽略删除失败 */
+        }
+      }
+      const usePart = plan.usePart
       const target = usePart ? partPath : toLongPath(finalPath)
-      if (!usePart) done = 0
+      const done = usePart ? (plan.rangeStart ?? 0) : 0
 
-      const limiter = settings.downloadSpeedLimitKbps > 0 ? new SpeedLimiter(settings.downloadSpeedLimitKbps) : null
+      const limiter = this.getLimiter(settings.downloadSpeedLimitKbps)
       let lastEmit = 0
       let speed = 0
+      // 必须在 await 之前声明：驱动在 await 期间就可能回调 onProgress，
+      // 声明在 await 之后会触发 TDZ（Cannot access 'prevReported' before initialization）
+      let prevReported = 0
       const stream = await driver.getObjectStream(task.bucket, task.key, {
         rangeStart: usePart ? done : undefined,
         onProgress: (t: number) => {
@@ -143,7 +181,6 @@ export class DownloadManager {
         },
         token
       })
-      let prevReported = 0
 
       const ws = createWriteStream(target, { flags: usePart ? 'append' : 'w' })
       let piped = stream
@@ -164,8 +201,17 @@ export class DownloadManager {
           remoteSize = 0
         }
       }
-      const written = usePart ? done + (await fileSizeOf(target)) : await fileSizeOf(target)
+      // written 直接取目标文件实际大小（不再叠加 checkpoint，避免重复累加）
+      const written = writtenBytes(await fileSizeOf(target))
       if (remoteSize > 0 && written !== remoteSize) {
+        // 远端对象被替换成更小文件时，.part 会比远端大 → 丢弃分片，下次从头来
+        if (usePart && written > remoteSize) {
+          try {
+            await rm(partPath, { force: true })
+          } catch {
+            /* 忽略删除失败 */
+          }
+        }
         throw new Error(`下载完整性校验失败：本地 ${written} 字节 ≠ 远端 ${remoteSize} 字节`)
       }
       if (usePart) await rename(partPath, toLongPath(finalPath))
@@ -180,7 +226,10 @@ export class DownloadManager {
       if (action === 'pause') updateTaskStatus(task.id, 'paused')
       else if (action === 'cancel' || msg.includes('取消') || msg.includes('AbortError')) {
         updateTaskStatus(task.id, 'canceled')
-      } else updateTaskStatus(task.id, 'failed', msg)
+      } else {
+        logger.error('download', `下载失败：${task.key}`, msg)
+        updateTaskStatus(task.id, 'failed', msg)
+      }
       this.broadcast(getTask(task.id))
     } finally {
       this.running.delete(task.id)

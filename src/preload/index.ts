@@ -1,9 +1,19 @@
 // preload：渲染进程唯一通信入口（contextIsolation 开启）
 // 拖拽上传：Electron ≥32 的 File 对象不再携带 path，经 webUtils 解析真实路径
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { isAllowedChannel } from '@shared/ipcChannels'
 
 const api = {
-  invoke: (channel: string, payload?: unknown): Promise<unknown> => ipcRenderer.invoke(channel, payload),
+  /**
+   * 唯一调用入口：仅放行白名单内的通道。
+   * 渲染层若被注入，无法借此调用未登记的主进程能力。
+   */
+  invoke: (channel: string, payload?: unknown): Promise<unknown> => {
+    if (!isAllowedChannel(channel)) {
+      return Promise.reject(new Error(`未授权的 IPC 通道：${channel}`))
+    }
+    return ipcRenderer.invoke(channel, payload)
+  },
   on: (channel: string, cb: (payload: unknown) => void): (() => void) => {
     const handler = (_e: unknown, p: unknown): void => cb(p)
     ipcRenderer.on(channel, handler)

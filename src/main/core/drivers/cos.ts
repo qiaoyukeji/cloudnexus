@@ -16,7 +16,7 @@ import {
   type RestoreState,
   type StorageClass
 } from '@shared/types'
-import { counterStream, errText } from './util'
+import { errText } from './util'
 
 function mapStorageClass(s?: string): StorageClass {
   const v = (s ?? '').toUpperCase()
@@ -29,6 +29,12 @@ function mapStorageClass(s?: string): StorageClass {
 }
 
 type CosCallback<T> = (err: unknown, data: T) => void
+
+/** COS SDK 返回的可读流（PassThrough），额外暴露 destroy/destroyed */
+type CosStream = NodeJS.ReadableStream & {
+  destroy?: (error?: Error) => void
+  destroyed?: boolean
+}
 
 export class CosDriver implements IStorageDriver {
   readonly caps: DriverCaps = { ...DEFAULT_CAPS, archiveRestore: true, maxPresignTtl: 0 }
@@ -77,7 +83,9 @@ export class CosDriver implements IStorageDriver {
 
   private regionFor(bucket: string): string {
     const cached = this.regionCache.get(bucket)
-    const r = (this.creds.region ?? cached ?? '').trim()
+    // 用 || 而非 ??：账号表单留空保存的是空字符串，?? 不会回落到 regionCache，
+    // 会导致「Region 留空 = 自动获取」的实际行为与文档不符，所有 COS 操作全部失败。
+    const r = (this.creds.region || cached || '').trim()
     if (!r) {
       throw new Error(`缺少 Bucket ${bucket} 的地域信息：请先加载 Bucket 列表，或在账号中填写 Region`)
     }
@@ -157,13 +165,40 @@ export class CosDriver implements IStorageDriver {
       Region: this.regionFor(bucket),
       Key: key
     }
+    // COS SDK 只透传 params.Headers，params.Range 会被忽略 → 断点续传必须放进 Headers
+    const headers: Record<string, string> = {}
     if (opts?.rangeStart !== undefined) {
-      params.Range = `bytes=${opts.rangeStart}-${opts.rangeEnd ?? ''}`
+      headers.Range = `bytes=${opts.rangeStart}-${opts.rangeEnd ?? ''}`
     }
-    const out = counterStream((n) => opts?.onProgress?.(n, 0))
-    params.Output = out
-    await this.call<unknown>('getObject', params)
-    return out
+    // 复用 SDK 内置的下载进度（loaded/total/speed），比自己数字节更准
+    if (opts?.onProgress) {
+      const cb = opts.onProgress
+      params.onProgress = (pd: { loaded?: number; total?: number }) => {
+        if (pd?.loaded !== undefined) cb(pd.loaded, pd.total ?? 0)
+      }
+    }
+    params.Headers = headers
+
+    // 必须用 SDK 的 getObjectStream（base.js:2205 置 ReturnStream=true 并【同步】返回 PassThrough）。
+    // 沿用 getObject + Output 的写法会让回调等到整包写完才触发：数据在 await 返回前就被
+    // counterStream 的 data 监听器消费丢弃 → 落地 0 字节，且写入流永不 finish → 任务永久挂起。
+    const sdk = this.cos as unknown as {
+      getObjectStream: (p: Record<string, unknown>, cb: (err: unknown) => void) => CosStream
+    }
+    let stream: CosStream | null = null
+    let pendingError: Error | null = null
+    stream = sdk.getObjectStream.call(this.cos, params, (err) => {
+      if (!err) return
+      const e = err instanceof Error ? err : new Error(String(err))
+      if (stream) stream.destroy?.(e)
+      else pendingError = e
+    })
+    // SDK 出错时也会直接向流 emit('error')：兜底监听，避免无下游监听器时变成未捕获异常
+    stream.on('error', () => {
+      /* 真实错误已由 SDK 回调与下游管道共同处理 */
+    })
+    if (pendingError) stream.destroy?.(pendingError)
+    return stream
   }
 
   async putObject(

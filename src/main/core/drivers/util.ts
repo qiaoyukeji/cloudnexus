@@ -134,19 +134,19 @@ export async function runWithConcurrency<T, R>(
   return results
 }
 
-/** 上传同名冲突自动重命名：foo.txt -> foo (2).txt */
-export function conflictRenameKey(key: string): string {
+/**
+ * 上传同名冲突自动重命名：foo.txt -> foo (1).txt
+ * 注意：必须始终以「原始 key」为基准递增序号，若拿上一次的候选再算一次，
+ * 会产出 "a (1).txt (1)" 这类畸形名称。
+ */
+export function conflictRenameKey(key: string, seq = 1): string {
   const slash = key.lastIndexOf('/')
   const dir = slash >= 0 ? key.slice(0, slash + 1) : ''
   const name = key.slice(slash + 1)
   const dot = name.lastIndexOf('.')
   const base = dot > 0 ? name.slice(0, dot) : name
   const ext = dot > 0 ? name.slice(dot) : ''
-  for (let n = 1; n < 1000; n++) {
-    const candidate = `${dir}${base} (${n})${ext}`
-    return candidate // 由调用方在覆盖确认逻辑里再检查，这里返回首个候选
-  }
-  return `${dir}${base} (${Date.now()})${ext}`
+  return `${dir}${base} (${seq})${ext}`
 }
 
 /** 冲突副本命名（双向同步败方，需求 6.5.5.3）：foo.txt -> foo.conflict-20261128T101010.txt */
@@ -155,10 +155,30 @@ export function conflictCopyKey(key: string, suffix = 'conflict'): string {
   const dir = slash >= 0 ? key.slice(0, slash + 1) : ''
   const name = key.slice(slash + 1)
   const dot = name.lastIndexOf('.')
-  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 15)
+  // 去掉毫秒分隔点：20261128T101010.123 → 取前 14 位得 20261128T101010
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').replace(/\..*$/, '').slice(0, 14)
   const base = dot > 0 ? name.slice(0, dot) : name
   const ext = dot > 0 ? name.slice(dot) : ''
   return `${dir}${base}.${suffix}-${stamp}${ext}`
+}
+
+/**
+ * 判断错误是否为「对象/空间不存在」。
+ * 鉴权失败、网络抖动等错误绝不能被当成「对象不存在」，
+ * 否则 upload 冲突探测会把真实故障误判为新对象并触发无谓改名。
+ */
+export function isNotFoundError(e: unknown): boolean {
+  const t = errText(e).toLowerCase()
+  if (/\b(403|401|500|502|503|504)\b/.test(t) && !/\b404\b/.test(t)) return false
+  return (
+    t.includes('nosuchkey') ||
+    t.includes('no such key') ||
+    t.includes('nosuchbucket') ||
+    t.includes('not found') ||
+    t.includes('notfound') ||
+    /\b404\b/.test(t) ||
+    t.includes('does not exist')
+  )
 }
 
 /** 把任意 error 转成可展示信息（避免把凭据等对象序列化进日志，需求 7.5.2） */
