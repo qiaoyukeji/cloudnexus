@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { FolderOpened, Upload, Download } from '@element-plus/icons-vue'
+import { FolderOpened, Upload, Download, Cpu, Refresh, Monitor, Key } from '@element-plus/icons-vue'
 import { call, fmtSize, fmtTime } from '../api'
 import { DEFAULT_SETTINGS, type AppSettings, type RecycleEntry } from '@shared/types'
 
@@ -112,70 +112,108 @@ async function doTransfer(): Promise<void> {
 </script>
 
 <template>
-  <div style="padding: 14px; max-width: 660px; overflow: auto; height: 100%; box-sizing: border-box">
-    <div class="panel-title" style="padding-left: 0">偏好设置</div>
+  <div style="padding: 14px; max-width: 720px; overflow: auto; height: 100%; box-sizing: border-box">
+    <div class="section-title">偏好设置</div>
     <el-form ref="formRef" :model="form" :rules="rules" label-width="180px" size="small">
-      <el-form-item label="文件级并发（1–64）">
-        <el-input-number v-model="form.concurrentFileTasks" :min="1" :max="64" style="width: 150px" />
-        <span class="sub-text" style="margin-left: 8px">海量小文件建议调高</span>
-      </el-form-item>
-      <el-form-item label="分片上传阈值（MB）"><el-input-number v-model="form.multipartThresholdMB" :min="1" :max="512" style="width: 150px" /></el-form-item>
-      <el-form-item label="分片大小（MB）"><el-input-number v-model="form.partSizeMB" :min="1" :max="128" style="width: 150px" /></el-form-item>
-      <el-form-item label="上传限速（KB/s，0 不限）"><el-input-number v-model="form.uploadSpeedLimitKbps" :min="0" :max="1048576" style="width: 150px" /></el-form-item>
-      <el-form-item label="下载限速（KB/s，0 不限）"><el-input-number v-model="form.downloadSpeedLimitKbps" :min="0" :max="1048576" style="width: 150px" /></el-form-item>
-      <el-form-item label="上传同名冲突默认策略">
-        <el-select v-model="form.conflictPolicy" style="width: 150px">
-          <el-option value="overwrite" label="覆盖" />
-          <el-option value="skip" label="跳过" />
-          <el-option value="rename" label="自动重命名" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="双向冲突裁决默认">
-        <el-select v-model="form.syncConflictResolve" style="width: 300px">
-          <el-option value="newer" label="保留较新版本（败方存副本）" />
-          <el-option value="older" label="保留较旧版本（败方存副本）" />
-          <el-option value="larger" label="保留较大文件（败方存副本）" />
-          <el-option value="smaller" label="保留较小文件（败方存副本）" />
-          <el-option value="keep-both" label="保留双方（云端版本存为本地副本）" />
-          <el-option value="mark" label="仅标记，留待人工处理" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="同步回收站保留天数">
-        <el-input-number v-model="form.syncRecycleBinDays" :min="0" :max="365" style="width: 150px" />
-        <el-button size="small" :icon="FolderOpened" style="margin-left: 8px" @click="openRecycle">打开目录</el-button>
-        <el-button size="small" @click="openRecycleMgr">管理回收站</el-button>
-        <span class="sub-text" style="margin-left: 8px">0 = 直接删除</span>
-      </el-form-item>
-      <el-form-item label="文件监听防抖（秒）">
-        <el-input-number v-model="form.watchDebounceSeconds" :min="0.5" :max="600" :step="0.5" style="width: 150px" />
-      </el-form-item>
-      <el-form-item label="主题">
-        <el-select v-model="form.theme" style="width: 150px">
-          <el-option value="light" label="亮色" />
-          <el-option value="dark" label="暗色" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="HTTP 代理">
-        <el-input v-model="form.proxy" placeholder="http://127.0.0.1:7890，留空直连（SOCKS5 视驱动支持）" style="width: 300px" />
-      </el-form-item>
+      <!-- 传输与并发 -->
+      <div class="form-card">
+        <div class="form-card-hd"><span class="ico"><el-icon><Cpu /></el-icon></span>传输与并发</div>
+        <div class="form-card-body">
+          <el-form-item label="文件级并发（1–64）">
+            <el-input-number v-model="form.concurrentFileTasks" :min="1" :max="64" style="width: 150px" />
+            <span class="sub-text" style="margin-left: 8px">海量小文件建议调高</span>
+          </el-form-item>
+          <el-form-item label="分片上传阈值（MB）">
+            <el-input-number v-model="form.multipartThresholdMB" :min="1" :max="512" style="width: 150px" />
+          </el-form-item>
+          <el-form-item label="分片大小（MB）">
+            <el-input-number v-model="form.partSizeMB" :min="1" :max="128" style="width: 150px" />
+          </el-form-item>
+          <el-form-item label="下载限速（KB/s，0 不限）">
+            <el-input-number v-model="form.downloadSpeedLimitKbps" :min="0" :max="1048576" style="width: 150px" />
+            <span class="sub-text" style="margin-left: 8px">全局总速率，所有下载任务共享一个令牌桶</span>
+          </el-form-item>
+          <el-form-item label="上传限速（KB/s，0 不限）">
+            <el-input-number v-model="form.uploadSpeedLimitKbps" :min="0" :max="1048576" style="width: 150px" />
+            <span class="sub-text" style="margin-left: 8px">当前版本暂未生效：上传由厂商 SDK 直传，暂无法插入限速</span>
+          </el-form-item>
+          <el-form-item label="上传同名冲突默认策略">
+            <el-select v-model="form.conflictPolicy" style="width: 150px">
+              <el-option value="overwrite" label="覆盖" />
+              <el-option value="skip" label="跳过" />
+              <el-option value="rename" label="自动重命名" />
+            </el-select>
+          </el-form-item>
+        </div>
+      </div>
+
+      <!-- 同步与冲突 -->
+      <div class="form-card">
+        <div class="form-card-hd"><span class="ico"><el-icon><Refresh /></el-icon></span>同步与冲突</div>
+        <div class="form-card-body">
+          <el-form-item label="双向冲突裁决默认">
+            <el-select v-model="form.syncConflictResolve" style="width: 300px">
+              <el-option value="newer" label="保留较新版本（败方存副本）" />
+              <el-option value="older" label="保留较旧版本（败方存副本）" />
+              <el-option value="larger" label="保留较大文件（败方存副本）" />
+              <el-option value="smaller" label="保留较小文件（败方存副本）" />
+              <el-option value="keep-both" label="保留双方（云端版本存为本地副本）" />
+              <el-option value="mark" label="仅标记，留待人工处理" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="同步回收站保留天数">
+            <el-input-number v-model="form.syncRecycleBinDays" :min="0" :max="365" style="width: 150px" />
+            <el-button size="small" :icon="FolderOpened" style="margin-left: 8px" @click="openRecycle">打开目录</el-button>
+            <el-button size="small" @click="openRecycleMgr">管理回收站</el-button>
+            <span class="sub-text" style="margin-left: 8px">0 = 直接删除</span>
+          </el-form-item>
+          <el-form-item label="文件监听防抖（秒）">
+            <el-input-number v-model="form.watchDebounceSeconds" :min="0.5" :max="600" :step="0.5" style="width: 150px" />
+          </el-form-item>
+        </div>
+      </div>
+
+      <!-- 外观与网络 -->
+      <div class="form-card">
+        <div class="form-card-hd"><span class="ico"><el-icon><Monitor /></el-icon></span>外观与网络</div>
+        <div class="form-card-body">
+          <el-form-item label="主题">
+            <el-select v-model="form.theme" style="width: 150px">
+              <el-option value="light" label="亮色" />
+              <el-option value="dark" label="暗色" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="HTTP 代理">
+            <el-input v-model="form.proxy" placeholder="http://127.0.0.1:7890，留空直连（SOCKS5 视驱动支持）" style="width: 300px" />
+          </el-form-item>
+        </div>
+      </div>
     </el-form>
-    <div class="sub-text" style="margin: 4px 0 12px">
-      安全说明：所有请求直连厂商存储 API，无中转服务；凭据经 Windows DPAPI（CurrentUser）加密落盘；
-      日志与错误信息不含明文 AK/SK。同步删除的本地文件默认暂存回收站，可手动恢复。
+
+    <div class="note-bar" style="margin: 4px 0 12px">
+      <el-icon><Key /></el-icon>
+      <span>
+        安全说明：所有请求直连厂商存储 API，无中转服务；凭据经 Windows DPAPI（CurrentUser）加密落盘；
+        日志与错误信息不含明文 AK/SK。同步删除的本地文件默认暂存回收站，可手动恢复。
+      </span>
     </div>
+
     <div style="display: flex; gap: 8px; align-items: center">
       <el-button type="primary" @click="save">保存设置</el-button>
       <el-button @click="resetWelcome">重置功能导览</el-button>
       <span class="sub-text">下次启动将重新显示功能导览页</span>
     </div>
 
-    <el-divider style="margin: 18px 0" />
-
-    <div class="panel-title" style="padding-left: 0">账号迁移（换电脑/多设备）</div>
-    <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 6px">
-      <el-button :icon="Upload" @click="openTransfer('export')">导出存储账号</el-button>
-      <el-button :icon="Download" @click="openTransfer('import')">导入存储账号</el-button>
-      <span class="sub-text">导出包含凭据，使用你设置的口令 AES-256-GCM 加密；导入时输入同一口令即可在新设备还原。</span>
+    <!-- 账号迁移 -->
+    <div class="form-card" style="margin-top: 16px">
+      <div class="form-card-hd"><span class="ico"><el-icon><Upload /></el-icon></span>账号迁移（换电脑 / 多设备）</div>
+      <div class="form-card-body">
+        <div style="display: flex; gap: 8px; align-items: center; padding-bottom: 12px; flex-wrap: wrap">
+          <el-button :icon="Upload" @click="openTransfer('export')">导出存储账号</el-button>
+          <el-button :icon="Download" @click="openTransfer('import')">导入存储账号</el-button>
+          <span class="sub-text">导出包含凭据，使用你设置的口令 AES-256-GCM 加密；导入时输入同一口令即可在新设备还原。</span>
+        </div>
+      </div>
     </div>
 
     <el-dialog

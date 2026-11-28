@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { CaretRight, Document, Edit, Delete, Plus, RefreshRight, Sort } from '@element-plus/icons-vue'
+import { CaretRight, Document, Edit, Delete, Plus, RefreshRight, Sort, Select, Timer, Lock } from '@element-plus/icons-vue'
 import { call, fmtSize, fmtTime, subscribe } from '../api'
 import { VENDOR_LABELS, type AccountView, type BucketInfo, type SyncDiffEntry, type SyncMode, type SyncRunLogEntry, type SyncTaskView } from '@shared/types'
 
@@ -51,7 +51,9 @@ async function load(): Promise<void> {
 }
 
 async function loadBuckets(id: string): Promise<void> {
-  buckets[id] = await call<BucketInfo[]>('buckets:list', { id })
+  // 参数名必须是 accountId：主进程 buckets:list 读的是 p.accountId，
+  // 原实现传 { id } → 主进程拿到 undefined → 同步页的 Bucket 下拉永远为空
+  buckets[id] = await call<BucketInfo[]>('buckets:list', { accountId: id })
 }
 
 const bucketOptions = computed(() => (form.accountId ? (buckets[form.accountId] ?? []).map((b) => b.name) : []))
@@ -157,6 +159,20 @@ const actionLabel: Record<string, { l: string; c: string }> = {
   conflict: { l: '冲突', c: 'danger' }
 }
 
+/** 账号展示名 */
+function accountName(id: string): string {
+  const a = accounts.value.find((x) => x.id === id)
+  return a ? `${VENDOR_LABELS[a.vendor]} · ${a.name}` : id
+}
+
+/** 顶部统计 */
+const taskStats = computed(() => ({
+  total: tasks.value.length,
+  enabled: tasks.value.filter((t) => t.enabled).length,
+  scheduled: tasks.value.filter((t) => t.scheduleMinutes > 0).length,
+  locked: tasks.value.filter((t) => t.locked).length
+}))
+
 onMounted(async () => {
   void load()
   accounts.value = await call<AccountView[]>('accounts:list')
@@ -170,53 +186,89 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div style="padding: 10px; overflow: auto; height: 100%; box-sizing: border-box">
-    <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 8px">
+  <div style="padding: 12px; overflow: auto; height: 100%; box-sizing: border-box">
+    <!-- 概览统计 -->
+    <div class="stat-grid" style="margin-bottom: 12px">
+      <div class="stat-card">
+        <div class="stat-ico"><el-icon :size="16"><Refresh /></el-icon></div>
+        <div class="stat-body">
+          <div class="stat-val">{{ taskStats.total }}</div>
+          <div class="stat-lbl">同步任务总数</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-ico ok"><el-icon :size="16"><Select /></el-icon></div>
+        <div class="stat-body">
+          <div class="stat-val">{{ taskStats.enabled }}</div>
+          <div class="stat-lbl">已启用</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-ico"><el-icon :size="16"><Timer /></el-icon></div>
+        <div class="stat-body">
+          <div class="stat-val">{{ taskStats.scheduled }}</div>
+          <div class="stat-lbl">定时任务</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-ico" :class="taskStats.locked ? 'danger' : ''"><el-icon :size="16"><Lock /></el-icon></div>
+        <div class="stat-body">
+          <div class="stat-val">{{ taskStats.locked }}</div>
+          <div class="stat-lbl">已锁定（需校对）</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 10px">
       <el-button size="small" type="primary" :icon="Plus" @click="openDialog()">新建同步任务</el-button>
       <span class="sub-text">首次运行建立快照基准（不删除任何文件）；支持手动 / 定时 / 文件监听三种触发方式。</span>
     </div>
 
-    <el-table :data="tasks" size="small" border>
-      <el-table-column label="任务" min-width="220">
-        <template #default="{ row }">
+    <!-- 任务卡片 -->
+    <div class="task-cards">
+      <div v-for="row in tasks" :key="row.id" class="task-card" :class="{ locked: row.locked }">
+        <div class="task-card-hd">
           <el-tag size="small" :type="modeLabel[row.mode as SyncMode].color as never">{{ modeLabel[row.mode as SyncMode].text }}</el-tag>
-          <span style="margin-left: 6px">{{ row.name }}</span>
+          <span class="task-card-name" :title="row.name">{{ row.name }}</span>
           <el-tag v-if="!row.enabled" size="small" type="info">停用</el-tag>
           <el-tag v-if="row.locked" size="small" type="danger">已锁定</el-tag>
           <el-tag v-if="row.mirrorDelete" size="small" type="danger" effect="plain">镜像删除</el-tag>
           <el-tag v-if="row.scheduleMinutes > 0" size="small" type="primary" effect="plain">定时{{ row.scheduleMinutes }}分</el-tag>
           <el-tag v-if="row.autoWatch" size="small" type="primary" effect="plain">监听</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="本地 → 云端" min-width="260">
-        <template #default="{ row }">
-          <span class="sub-text">{{ row.localDir }} → {{ accounts.find((a) => a.id === row.accountId)?.name ?? row.accountId }}/{{ row.bucket }}/{{ row.remotePrefix }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="上次运行" width="190">
-        <template #default="{ row }">
-          <div v-if="row.lastRunAt">
-            <div>{{ fmtTime(row.lastRunAt) }}</div>
-            <div class="sub-text">
-              上{{ row.lastSummary?.uploaded ?? 0 }} 下{{ row.lastSummary?.downloaded ?? 0 }} 冲{{ row.lastSummary?.conflicts ?? 0 }} 败{{ row.lastSummary?.failed ?? 0 }}
-            </div>
-          </div>
-          <span v-else class="sub-text">未运行</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="330">
-        <template #default="{ row }">
+        </div>
+
+        <div class="task-card-path" :title="`${row.localDir} → ${accountName(row.accountId)}/${row.bucket}/${row.remotePrefix}`">
+          {{ row.localDir }} → {{ accountName(row.accountId) }}/{{ row.bucket }}/{{ row.remotePrefix || '(桶根)' }}
+        </div>
+
+        <div class="task-card-stats">
+          <span>上次运行：{{ row.lastRunAt ? fmtTime(row.lastRunAt) : '未运行' }}</span>
+          <span v-if="row.lastSummary">
+            上 <b>{{ row.lastSummary.uploaded }}</b>
+            下 <b>{{ row.lastSummary.downloaded }}</b>
+            冲 <b>{{ row.lastSummary.conflicts }}</b>
+            败 <b :style="row.lastSummary.failed ? 'color: var(--c-danger)' : ''">{{ row.lastSummary.failed }}</b>
+          </span>
+        </div>
+
+        <div class="task-card-ops">
           <el-button size="small" text type="primary" :icon="Sort" :disabled="runningId === row.id" @click="runTask(row, true)">预览</el-button>
           <el-button size="small" text type="primary" :icon="CaretRight" :disabled="runningId === row.id || row.locked" @click="runTask(row, false)">运行</el-button>
           <el-tooltip content="重建快照基准并解锁（快照异常时使用）" placement="top">
             <el-button size="small" text :icon="RefreshRight" @click="reconcile(row)">校对</el-button>
           </el-tooltip>
-          <el-button size="small" text :icon="Edit" @click="openDialog(row)" />
+          <el-button size="small" text :icon="Edit" @click="openDialog(row)">编辑</el-button>
           <el-button size="small" text :icon="Document" @click="showLogs(row)">日志</el-button>
           <el-button size="small" text type="danger" :icon="Delete" @click="remove(row)" />
-        </template>
-      </el-table-column>
-    </el-table>
+        </div>
+      </div>
+
+      <div v-if="!tasks.length" class="empty-state" style="grid-column: 1 / -1">
+        <div class="empty-ico">🔄</div>
+        <div>还没有同步任务</div>
+        <div class="sub-text">新建任务后，本地目录与云端空间将自动保持一致</div>
+      </div>
+    </div>
 
     <el-dialog v-model="dialogOpen" :title="editingId ? '编辑同步任务' : '新建同步任务'" width="600px">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="150px" size="small">

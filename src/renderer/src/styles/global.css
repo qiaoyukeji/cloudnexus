@@ -333,3 +333,184 @@ body {
   background: var(--c-panel);
   box-shadow: var(--shadow-sm);
 }
+
+/* ============================================================
+   卡片 / 统计 / 区块体系 v3
+   现代工作台风格：低饱和底色、发丝边框、柔和投影、圆角 10px
+   ============================================================ */
+
+/* 通用卡片 */
+.card {
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-panel);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.card-hd {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--c-border);
+  background: var(--c-panel-sub);
+}
+.card-title { font-size: 12px; font-weight: 600; color: var(--c-text); }
+.card-body { padding: 12px 14px; }
+
+/* 统计卡片行 */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  gap: 10px;
+}
+.stat-card {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-panel);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+}
+.stat-card:hover {
+  border-color: var(--c-border-strong);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+.stat-ico {
+  width: 30px; height: 30px; flex-shrink: 0;
+  border-radius: 9px;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--c-primary) 13%, transparent);
+  color: var(--c-primary);
+  font-size: 15px;
+}
+.stat-ico.warn { background: color-mix(in srgb, var(--c-warning) 15%, transparent); color: var(--c-warning); }
+.stat-ico.ok { background: color-mix(in srgb, var(--c-success) 15%, transparent); color: var(--c-success); }
+.stat-ico.danger { background: color-mix(in srgb, var(--c-danger) 14%, transparent); color: var(--c-danger); }
+.stat-body { min-width: 0; }
+.stat-val {
+  font-size: 15px; font-weight: 600; line-height: 1.25; color: var(--c-text);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.stat-lbl { font-size: 11px; color: var(--c-text-sub); }
+
+/* 区块标题：左侧主色竖条 */
+.section-title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; font-weight: 600; color: var(--c-text);
+  margin: 0 0 10px;
+}
+.section-title::before {
+  content: '';
+  width: 3px; height: 13px; border-radius: 999px;
+  background: var(--c-primary);
+}
+
+/* 面包屑条 */
+.crumb-bar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 12px;
+  background: var(--c-panel-sub);
+  border-bottom: 1px solid var(--c-border);
+}
+
+/* 空状态 */
+.empty-state {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 48px 20px;
+  color: var(--c-text-sub); text-align: center; font-size: 12px;
+}
+.empty-state .empty-ico { font-size: 34px; opacity: 0.5; }
+
+/* 文件网格瓦片 */
+.tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+  gap: 10px;
+  padding: 12px;
+}
+.tile {
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-panel);
+  padding: 14px 10px 10px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+.tile:hover {
+  border-color: var(--c-primary);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+.tile-ico { font-size: 28px; line-height: 1; }
+.tile-name {
+  margin-top: 8px; font-size: 12px; color: var(--c-text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tile-meta { margin-top: 3px; font-size: 11px; color: var(--c-text-sub); }
+
+/* 同步任务卡片网格 */
+.task-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 12px;
+}
+.task-card {
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-panel);
+  box-shadow: var(--shadow-sm);
+  padding: 12px 14px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.task-card:hover { border-color: var(--c-border-strong); box-shadow: var(--shadow-md); }
+.task-card.locked { border-left: 3px solid var(--c-danger); }
+.task-card-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.task-card-name { font-size: 13px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-card-path {
+  font-size: 11px; color: var(--c-text-sub);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin-bottom: 8px;
+}
+.task-card-stats { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--c-text-sub); margin-bottom: 10px; }
+.task-card-stats b { color: var(--c-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.task-card-ops { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+
+/* 表单分组（设置页） */
+.form-card {
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-panel);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 12px;
+}
+.form-card-hd {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--c-border);
+  background: var(--c-panel-sub);
+  font-size: 12px; font-weight: 600;
+}
+.form-card-hd .ico { color: var(--c-primary); display: flex; }
+.form-card-body { padding: 14px 14px 2px; }
+
+/* 提示条 */
+.note-bar {
+  display: flex; gap: 8px; align-items: flex-start;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--c-panel-sub);
+  border: 1px solid var(--c-border);
+  font-size: 11px; color: var(--c-text-sub); line-height: 1.6;
+}
+.note-bar.warn { background: color-mix(in srgb, var(--c-warning) 10%, transparent); border-color: color-mix(in srgb, var(--c-warning) 30%, transparent); }
+.note-bar.info { background: color-mix(in srgb, var(--c-primary) 9%, transparent); border-color: color-mix(in srgb, var(--c-primary) 26%, transparent); }
+
+/* 键盘可达性：焦点可见 */
+.el-button:focus-visible, .el-input__wrapper:focus-within, .tile:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 1px;
+}

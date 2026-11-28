@@ -1,11 +1,16 @@
 // 底部状态栏：当前账号/Bucket · 任务统计 · 聚合速度 · 安全标识与版本（需求：右下角状态栏）
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { call, fmtSpeed, subscribe } from '../api'
 import { store } from '../store'
 
 const tasks = ref<Array<{ id: string; status: string; speedBps?: number }>>([])
 const version = ref('')
+/**
+ * 聚合速度：transfer_tasks 表未持久化 speedBps，任务列表里该字段恒为空。
+ * 这里在渲染层维护「任务 → 实时速度」映射，由进度事件驱动。
+ */
+const speeds = reactive<Record<string, number>>({})
 
 async function load(): Promise<void> {
   tasks.value = await call<Array<{ id: string; status: string; speedBps?: number }>>('tasks:list', {})
@@ -13,14 +18,20 @@ async function load(): Promise<void> {
 
 const running = computed(() => tasks.value.filter((t) => t.status === 'running').length)
 const failed = computed(() => tasks.value.filter((t) => t.status === 'failed').length)
-const speed = computed(() => tasks.value.filter((t) => t.status === 'running').reduce((s, t) => s + (t.speedBps ?? 0), 0))
+const speed = computed(() => Object.values(speeds).reduce((s, v) => s + v, 0))
 
 onMounted(async () => {
   void load()
   version.value = await call<string>('app:version')
   window.setInterval(() => void load(), 2000)
-  subscribe('task:progress', () => void load())
-  subscribe('task:update', () => void load())
+  subscribe('task:progress', (p) => {
+    const ev = p as { taskId?: string; speedBps?: number }
+    if (ev?.taskId && typeof ev.speedBps === 'number') speeds[ev.taskId] = ev.speedBps
+  })
+  subscribe('task:update', (p) => {
+    const t = p as { id?: string; status?: string }
+    if (t?.id && t.status && t.status !== 'running') delete speeds[t.id]
+  })
 })
 </script>
 
