@@ -492,6 +492,9 @@ onMounted(() => void loadAccounts())
             <el-tooltip content="新增存储账号（阿里云OSS / 腾讯云COS / 七牛Kodo / 又拍云）" placement="bottom">
               <el-button size="small" type="primary" :icon="Plus" @click="accountOpen = true; accountEditing = null" />
             </el-tooltip>
+            <el-tooltip content="导出/导入账号（换电脑迁移，凭据口令加密）" placement="bottom">
+              <el-button size="small" text @click="store.view = 'settings'">⇅</el-button>
+            </el-tooltip>
             <el-tooltip content="折叠侧栏" placement="bottom">
               <el-button size="small" text @click="store.treeCollapsed = true">«</el-button>
             </el-tooltip>
