@@ -122,6 +122,9 @@ export function log(level: LogLevel, scope: string, message: string, detail?: un
   try {
     const path = fileFor(today())
     rotateIfNeeded(path)
+    // 新建文件先写 UTF-8 BOM：Windows 记事本 / PowerShell 5.1 默认按 ANSI 解码，
+    // 无 BOM 时中文日志会显示为乱码
+    if (!existsSync(path)) appendFileSync(path, '\uFEFF', 'utf-8')
     appendFileSync(path, line, 'utf-8')
   } catch {
     /* 写日志失败不能影响主流程 */

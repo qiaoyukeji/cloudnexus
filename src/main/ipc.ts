@@ -96,7 +96,7 @@ export function registerIpc(ctx: IpcContext): void {
   // ---------- 账号 ----------
   handle('accounts:list', () => listAccounts())
   handle('accounts:create', (p) => createAccount(p))
-  handle('accounts:update', (p: { id: string; patch: Parameters<typeof updateAccount>[1] }) => {
+  handle('accounts:update', async (p: { id: string; patch: Parameters<typeof updateAccount>[1] }) => {
     // 编辑语义：凭据字段留空 = 保持原值（避免部分更新丢失其他字段）
     if (p.patch.credentials) {
       const old = getDecryptedCredentials(p.id)
@@ -109,7 +109,7 @@ export function registerIpc(ctx: IpcContext): void {
         }
       }
     }
-    updateAccount(p.id, p.patch)
+    await updateAccount(p.id, p.patch)
     invalidateDriver(p.id)
     return true
   })
@@ -483,7 +483,7 @@ export function registerIpc(ctx: IpcContext): void {
       filters: [{ name: '云枢账号包', extensions: ['json'] }]
     })
     if (res.canceled || !res.filePath) return { saved: false, count: 0 }
-    const text = buildAccountBundle(p.password)
+    const text = await buildAccountBundle(p.password)
     writeFileSync(res.filePath, text, 'utf-8')
     return { saved: true, count: listAccounts().length, savePath: res.filePath }
   })

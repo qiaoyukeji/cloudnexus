@@ -28,17 +28,44 @@ function rowToAccount(r: AccountRow): Account {
   }
 }
 
-function encryptCreds(creds: AccountCredentials): string {
+// Electron 45 起 safeStorage.encryptString / decryptString 已弃用，
+// 改用异步版本；两版产出的密文格式完全兼容，历史账号无需重新保存
+async function encryptCreds(creds: AccountCredentials): Promise<string> {
   const json = JSON.stringify(creds)
   if (safeStorage.isEncryptionAvailable()) {
-    return safeStorage.encryptString(json).toString('base64')
+    return (await safeStorage.encryptStringAsync(json)).toString('base64')
   }
   // 理论上 Windows 恒可用；兜底拒绝明文落盘
   throw new Error('safeStorage 不可用，无法安全保存凭据')
 }
 
-function decryptCreds(cipher: string): AccountCredentials {
-  return JSON.parse(safeStorage.decryptString(Buffer.from(cipher, 'base64'))) as AccountCredentials
+async function decryptCreds(cipher: string): Promise<AccountCredentials> {
+  const { result } = await safeStorage.decryptStringAsync(Buffer.from(cipher, 'base64'))
+  return JSON.parse(result) as AccountCredentials
+}
+
+/**
+ * 内存凭据缓存。
+ * safeStorage 的解密为异步操作，而驱动创建、账号列表、账号导出等下游均为同步路径。
+ * 因此在 app ready 后一次性把全部账号凭据解密至内存缓存，
+ * 之后同步路径直接读缓存，既避免重复解密，也不必把异步传播到整个调用链。
+ * 缓存中为明文凭据：只驻留于进程内存，不落盘、不写日志。
+ */
+const credCache = new Map<string, AccountCredentials>()
+
+/** 预热凭据缓存：app ready 后、创建窗口前调用一次 */
+export async function preloadCredentials(): Promise<void> {
+  const rows = getDb()
+    .prepare('SELECT id, credentials_cipher FROM accounts')
+    .all() as unknown as Array<{ id: string; credentials_cipher: string }>
+  for (const r of rows) {
+    try {
+      credCache.set(r.id, await decryptCreds(r.credentials_cipher))
+    } catch {
+      // 单个账号解密失败不阻断启动；该账号的 hint 显示为「解密失败」
+      credCache.delete(r.id)
+    }
+  }
 }
 
 function secretHint(creds: AccountCredentials): string {
@@ -53,32 +80,29 @@ export function listAccounts(): AccountView[] {
     .all() as unknown as AccountRow[]
   return rows.map((r) => {
     const acc = rowToAccount(r)
-    let hint = ''
-    try {
-      hint = secretHint(decryptCreds(acc.credentialsCipher))
-    } catch {
-      hint = '(解密失败)'
-    }
+    const creds = credCache.get(acc.id)
+    const hint = creds ? secretHint(creds) : '(解密失败)'
     const { credentialsCipher: _omit, ...rest } = acc
     return { ...rest, secretHint: hint }
   })
 }
 
-export function createAccount(input: {
+export async function createAccount(input: {
   name: string
   vendor: VendorId
   credentials: AccountCredentials
   label?: string
   urlTemplate?: string
-}): AccountView {
+}): Promise<AccountView> {
   const id = randomUUID()
-  const cipher = encryptCreds(input.credentials)
+  const cipher = await encryptCreds(input.credentials)
   const now = nowIso()
   getDb()
     .prepare(
       'INSERT INTO accounts (id, name, vendor, credentials_cipher, enabled, label, url_template, created_at) VALUES (?,?,?,?,1,?,?,?)'
     )
     .run(id, input.name, input.vendor, cipher, input.label ?? null, input.urlTemplate ?? null, now)
+  credCache.set(id, input.credentials)
   return {
     id,
     name: input.name,
@@ -91,10 +115,10 @@ export function createAccount(input: {
   }
 }
 
-export function updateAccount(
+export async function updateAccount(
   id: string,
   patch: { name?: string; enabled?: boolean; label?: string; urlTemplate?: string; credentials?: AccountCredentials }
-): void {
+): Promise<void> {
   const sets: string[] = []
   const vals: Array<string | number | null> = []
   if (patch.name !== undefined) {
@@ -115,7 +139,8 @@ export function updateAccount(
   }
   if (patch.credentials) {
     sets.push('credentials_cipher = ?')
-    vals.push(encryptCreds(patch.credentials))
+    vals.push(await encryptCreds(patch.credentials))
+    credCache.set(id, patch.credentials)
   }
   if (!sets.length) return
   vals.push(id)
@@ -126,6 +151,7 @@ export function updateAccount(
 
 export function deleteAccount(id: string): void {
   getDb().prepare('DELETE FROM accounts WHERE id = ?').run(id)
+  credCache.delete(id)
 }
 
 export function getAccount(id: string): Account | undefined {
@@ -136,11 +162,5 @@ export function getAccount(id: string): Account | undefined {
 }
 
 export function getDecryptedCredentials(id: string): AccountCredentials | undefined {
-  const acc = getAccount(id)
-  if (!acc) return undefined
-  try {
-    return decryptCreds(acc.credentialsCipher)
-  } catch {
-    return undefined
-  }
+  return credCache.get(id)
 }

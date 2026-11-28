@@ -3,6 +3,7 @@ import { app, BrowserWindow, shell } from 'electron'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import { initDb } from './core/store/db'
+import { preloadCredentials } from './core/store/accounts'
 import { recoverInterrupted } from './core/store/transferTasks'
 import { getSettings } from './core/store/settings'
 import { setTaskEventListener } from './core/transfer/taskEvents'
@@ -65,12 +66,15 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // 初始化本地存储（需求 7.6.2：账号配置本地存储）
   initDb(app.getPath('userData'))
   // 文件日志（审计 P1-15）：与 logLevel 设置打通
   initLogger(join(app.getPath('userData'), 'logs'), getSettings().logLevel)
   logger.info('main', `云枢 CloudNexus 启动（Electron ${process.versions.electron} / Node ${process.versions.node}）`)
+  // 预热凭据缓存：safeStorage 异步解密须在 app ready 后进行，
+  // 解密结果常驻内存，供驱动创建等同步路径直接读取
+  await preloadCredentials()
   // 重启恢复：中断任务置回 pending（带 checkpoint 续传，需求 7.2.2）
   recoverInterrupted()
 
