@@ -1,6 +1,6 @@
 // IPC 全量接线（主进程 handlers）
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
-import { readdirSync, statSync, writeFileSync } from 'fs'
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import type { IpcResult, ObjectMeta, RecycleEntry } from '@shared/types'
 import { createDriver, getDriver, invalidateDriver } from './core/drivers/registry'
@@ -35,6 +35,7 @@ import {
   updateSyncTask
 } from './core/store/syncStore'
 import { DEFAULT_EXCLUDES, PathFilter, wildcardToRegExp } from './core/sync/filters'
+import { buildAccountBundle, parseAccountBundle } from './core/store/accountTransfer'
 import type { SyncEngine } from './core/sync/syncEngine'
 import type { SyncWatcher } from './core/sync/watcher'
 
@@ -425,6 +426,47 @@ export function registerIpc(ctx: IpcContext): void {
       return { items: out, scanned, truncated: token !== undefined }
     }
   )
+
+  // ---------- 账号导出/导入（跨设备迁移） ----------
+  handle('accounts:export', async (p: { password: string }) => {
+    const win = BrowserWindow.getFocusedWindow()
+    const res = await dialog.showSaveDialog(win!, {
+      title: '导出存储账号',
+      defaultPath: `cloudnexus-accounts-${new Date().toISOString().slice(0, 10)}.json`,
+      filters: [{ name: '云枢账号包', extensions: ['json'] }]
+    })
+    if (res.canceled || !res.filePath) return { saved: false, count: 0 }
+    const text = buildAccountBundle(p.password)
+    writeFileSync(res.filePath, text, 'utf-8')
+    return { saved: true, count: listAccounts().length, savePath: res.filePath }
+  })
+
+  handle('accounts:import', async (p: { password: string }) => {
+    const win = BrowserWindow.getFocusedWindow()
+    const res = await dialog.showOpenDialog(win!, {
+      title: '导入存储账号',
+      properties: ['openFile'],
+      filters: [{ name: '云枢账号包', extensions: ['json'] }]
+    })
+    if (res.canceled || !res.filePaths[0]) return { imported: 0, names: [] as string[] }
+    const text = readFileSync(res.filePaths[0], 'utf-8')
+    const items = parseAccountBundle(text, p.password)
+    const existing = new Set(listAccounts().map((a) => `${a.vendor}:${a.name}`))
+    const names: string[] = []
+    for (const it of items) {
+      let name = it.name
+      // 同名账号自动加后缀，避免覆盖既有配置
+      if (existing.has(`${it.vendor}:${name}`)) {
+        let n = 2
+        while (existing.has(`${it.vendor}:${name} (${n})`)) n++
+        name = `${name} (${n})`
+      }
+      createAccount({ name, vendor: it.vendor, credentials: it.credentials, label: it.label, urlTemplate: it.urlTemplate })
+      existing.add(`${it.vendor}:${name}`)
+      names.push(name)
+    }
+    return { imported: names.length, names }
+  })
 
   // ---------- 同步 ----------
   const syncEngine = ctx.syncEngine

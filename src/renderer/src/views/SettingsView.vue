@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { FolderOpened } from '@element-plus/icons-vue'
+import { FolderOpened, Upload, Download } from '@element-plus/icons-vue'
 import { call, fmtSize, fmtTime } from '../api'
 import { DEFAULT_SETTINGS, type AppSettings, type RecycleEntry } from '@shared/types'
 
@@ -71,6 +71,44 @@ async function resetWelcome(): Promise<void> {
   await call('settings:set', { welcomeSeen: false })
   ElMessage.success('已重置：下次启动将显示功能导览')
 }
+
+// ---------- 账号导出 / 导入（跨设备迁移） ----------
+const transferOpen = ref(false)
+const transferMode = ref<'export' | 'import'>('export')
+const transferPwd = ref('')
+const transferPwd2 = ref('')
+
+function openTransfer(mode: 'export' | 'import'): void {
+  transferMode.value = mode
+  transferPwd.value = ''
+  transferPwd2.value = ''
+  transferOpen.value = true
+}
+
+async function doTransfer(): Promise<void> {
+  const pwd = transferPwd.value
+  if (pwd.length < 8) {
+    ElMessage.warning('口令至少 8 位')
+    return
+  }
+  if (transferMode.value === 'export' && pwd !== transferPwd2.value) {
+    ElMessage.warning('两次输入的口令不一致')
+    return
+  }
+  try {
+    if (transferMode.value === 'export') {
+      const res = await call<{ saved: boolean; count: number; savePath?: string }>('accounts:export', { password: pwd })
+      if (res.saved) ElMessage.success(`已导出 ${res.count} 个账号 → ${res.savePath}`)
+    } else {
+      const res = await call<{ imported: number; names: string[] }>('accounts:import', { password: pwd })
+      if (res.imported) ElMessage.success(`已导入 ${res.imported} 个账号：${res.names.join('、')}`)
+      else ElMessage.info('未导入任何账号')
+    }
+    transferOpen.value = false
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
+}
 </script>
 
 <template>
@@ -130,6 +168,50 @@ async function resetWelcome(): Promise<void> {
       <el-button @click="resetWelcome">重置功能导览</el-button>
       <span class="sub-text">下次启动将重新显示功能导览页</span>
     </div>
+
+    <el-divider style="margin: 18px 0" />
+
+    <div class="panel-title" style="padding-left: 0">账号迁移（换电脑/多设备）</div>
+    <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 6px">
+      <el-button :icon="Upload" @click="openTransfer('export')">导出存储账号</el-button>
+      <el-button :icon="Download" @click="openTransfer('import')">导入存储账号</el-button>
+      <span class="sub-text">导出包含凭据，使用你设置的口令 AES-256-GCM 加密；导入时输入同一口令即可在新设备还原。</span>
+    </div>
+
+    <el-dialog
+      v-model="transferOpen"
+      :title="transferMode === 'export' ? '导出存储账号' : '导入存储账号'"
+      width="460px"
+    >
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <el-input
+          v-model="transferPwd"
+          type="password"
+          show-password
+          :placeholder="transferMode === 'export' ? '设置加密口令（至少 8 位）' : '输入导出时设置的口令'"
+        />
+        <el-input
+          v-if="transferMode === 'export'"
+          v-model="transferPwd2"
+          type="password"
+          show-password
+          placeholder="再次输入口令确认"
+        />
+        <div class="sub-text">
+          {{
+            transferMode === 'export'
+              ? '请牢记口令：导出包无法找回口令，丢失口令将无法在其他设备导入。'
+              : '导入会新增账号（同名账号自动加序号，不覆盖现有配置）。'
+          }}
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="transferOpen = false">取消</el-button>
+        <el-button type="primary" @click="doTransfer">
+          {{ transferMode === 'export' ? '选择保存位置并导出' : '选择文件并导入' }}
+        </el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="recycleOpen" title="回收站管理（同步删除的本地文件）" width="760px">
       <div style="display: flex; gap: 8px; margin-bottom: 8px">
