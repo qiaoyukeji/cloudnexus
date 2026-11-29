@@ -324,6 +324,38 @@ export const DEFAULT_CAPS: DriverCaps = {
   supportsRangeDownload: true
 }
 
+// ---------- 预览能力（主进程与渲染进程共用同一份口径，避免文案与实现漂移） ----------
+
+/** 可预览的图片扩展名 */
+export const PREVIEW_IMAGE_EXTS = [
+  'jpg', 'jpeg', 'jpe', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico', 'tif', 'tiff', 'avif', 'heic'
+] as const
+
+/** 可预览的文本扩展名 */
+export const PREVIEW_TEXT_EXTS = [
+  'txt', 'log', 'md', 'markdown', 'json', 'jsonl', 'xml', 'yml', 'yaml', 'csv', 'tsv',
+  'html', 'htm', 'css', 'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx',
+  'py', 'rb', 'java', 'go', 'rs', 'c', 'h', 'cpp', 'hpp', 'cs', 'php',
+  'sh', 'bat', 'ps1', 'sql', 'ini', 'conf', 'config', 'cfg', 'env', 'properties', 'toml',
+  'gitignore', 'vue', 'swift', 'kt', 'lua', 'pl', 'r', 'dart', 'scala', 'dockerfile', 'makefile'
+] as const
+
+/** 预览体积上限 */
+export const PREVIEW_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+export const PREVIEW_TEXT_MAX_BYTES = 20 * 1024 * 1024
+/** 文本预览仅取前 64KB */
+export const PREVIEW_TEXT_READ_BYTES = 64 * 1024
+
+/** 按扩展名判断是否属于可预览类型（忽略大小写） */
+export function previewKindByExt(key: string): 'image' | 'text' | null {
+  const dot = key.lastIndexOf('.')
+  if (dot < 0) return null
+  const ext = key.slice(dot + 1).toLowerCase()
+  if ((PREVIEW_IMAGE_EXTS as readonly string[]).includes(ext)) return 'image'
+  if ((PREVIEW_TEXT_EXTS as readonly string[]).includes(ext)) return 'text'
+  return null
+}
+
 // ---------- 设置 ----------
 
 export interface AppSettings {
