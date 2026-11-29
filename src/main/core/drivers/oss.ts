@@ -45,6 +45,58 @@ function stripQuotes(s?: string): string | undefined {
   return s ? s.replace(/"/g, '') : undefined
 }
 
+/**
+ * 提取 ali-oss 响应头。
+ *
+ * ali-oss 6.x 的返回体结构与早期用法不同，响应头并不在顶层：
+ *   head()      → { meta, res: IncomingMessage, status }     → 头在 res.headers
+ *   getStream() → { stream, res: { status, headers } }        → 头在 res.headers
+ *   put()       → { res: { status, headers } }                → 头在 res.headers
+ * 旧代码按 `res.headers` 读取，在 6.x 下恒为 undefined，
+ * 访问 `headers['x-oss-restore']` 会直接抛
+ * "Cannot read properties of undefined"，导致 OSS 的预览/下载/同步校验/归档恢复全线失效。
+ * 这里同时兼容「顶层 headers」与「res.headers」两种形态，取不到时返回空对象。
+ */
+export function ossHeaders(res: unknown): Record<string, string> {
+  const r = res as
+    | { headers?: Record<string, string>; res?: { headers?: Record<string, string> } }
+    | null
+    | undefined
+  return r?.res?.headers ?? r?.headers ?? {}
+}
+
+/** 响应头 → ISO 时间；缺失或非法时返回空串（避免 Invalid Date 抛 RangeError） */
+function isoFromHeader(v?: string): string {
+  if (!v) return ''
+  const d = new Date(v)
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString()
+}
+
+/**
+ * 把 OSS 响应头解析为统一的 ObjectMeta（纯函数，便于单测）。
+ * 归档还原状态来自 x-oss-restore：
+ *   ongoing-request="true" → 还原中；其余非空值 → 已还原
+ */
+export function parseOssObjectMeta(key: string, h: Record<string, string>): ObjectMeta {
+  const restore = h['x-oss-restore']
+  const restoreState: RestoreState = restore
+    ? String(restore).includes('ongoing-request="true"')
+      ? 'Restoring'
+      : 'Restored'
+    : 'None'
+  const size = Number(h['content-length'])
+  return {
+    key,
+    size: Number.isFinite(size) ? size : 0,
+    lastModified: isoFromHeader(h['last-modified']),
+    storageClass: mapStorageClass(h['x-oss-storage-class']),
+    etag: stripQuotes(h.etag),
+    contentHash: h['x-oss-hash-crc64ecma'],
+    mimeType: h['content-type'],
+    restoreState
+  }
+}
+
 export class OssDriver implements IStorageDriver {
   readonly caps: DriverCaps = { ...DEFAULT_CAPS, archiveRestore: true, maxPresignTtl: 604800 }
   private creds: AccountCredentials
@@ -158,24 +210,8 @@ export class OssDriver implements IStorageDriver {
 
   async headObject(bucket: string, key: string): Promise<ObjectMeta> {
     await this.ensureBucketRegion(bucket)
-    const res = (await this.client(bucket).head(key)) as unknown as { headers: Record<string, string> }
-    const h = res.headers
-    const restore = h['x-oss-restore']
-    const restoreState: RestoreState = restore
-      ? String(restore).includes('ongoing-request="true"')
-        ? 'Restoring'
-        : 'Restored'
-      : 'None'
-    return {
-      key,
-      size: Number(h['content-length']),
-      lastModified: new Date(h['last-modified']).toISOString(),
-      storageClass: mapStorageClass(h['x-oss-storage-class']),
-      etag: stripQuotes(h.etag),
-      contentHash: h['x-oss-hash-crc64ecma'],
-      mimeType: h['content-type'],
-      restoreState
-    }
+    const res = await this.client(bucket).head(key)
+    return parseOssObjectMeta(key, ossHeaders(res))
   }
 
   async getObjectStream(
@@ -190,9 +226,11 @@ export class OssDriver implements IStorageDriver {
     }
     const res = (await this.client(bucket, opts?.token).getStream(key, { headers } as never)) as unknown as {
       stream: NodeJS.ReadableStream
-      headers: Record<string, string>
     }
-    const out = counterStream((n) => opts?.onProgress?.(n, Number(res.headers['content-length'] ?? 0)))
+    const h = ossHeaders(res)
+    // Range 请求下 content-length 是本次分段长度，总量需加回起始偏移
+    const total = Number(h['content-length'] ?? 0) + (opts?.rangeStart ?? 0)
+    const out = counterStream((n) => opts?.onProgress?.(n, total))
     ;(res.stream as NodeJS.ReadableStream).pipe(out)
     return out
   }
@@ -213,23 +251,23 @@ export class OssDriver implements IStorageDriver {
     const size = statSync(localPath).size
     opts?.onProgress?.(0, size)
     const client = this.client(bucket, opts?.token)
-    let res: { res: { headers: Record<string, string> } }
+    let res: unknown
     if (opts?.throttle) {
       // 限速上传：改传经令牌桶包装的流，SDK 不再自行读文件。
       // 需显式带上 Content-Length，否则会退化为 chunked 传输
       const body = createReadStream(localPath).pipe(opts.throttle.wrapStream())
-      res = (await client.put(key, body as never, {
+      res = await client.put(key, body as never, {
         mime: opts?.mimeType,
         headers: { ...(opts?.headers ?? {}), 'Content-Length': String(size) }
-      } as never)) as unknown as { res: { headers: Record<string, string> } }
+      } as never)
     } else {
-      res = (await client.put(key, localPath, {
+      res = await client.put(key, localPath, {
         mime: opts?.mimeType,
         headers: opts?.headers
-      } as never)) as unknown as { res: { headers: Record<string, string> } }
+      } as never)
     }
     opts?.onProgress?.(size, size)
-    const h = res.res?.headers ?? {}
+    const h = ossHeaders(res)
     return {
       key,
       size,
@@ -256,7 +294,7 @@ export class OssDriver implements IStorageDriver {
   ): Promise<{ meta: ObjectMeta; checkpoint?: unknown }> {
     await this.ensureBucketRegion(bucket)
     const size = statSync(localPath).size
-    const res = (await this.client(bucket, opts?.token).multipartUpload(key, localPath, {
+    await this.client(bucket, opts?.token).multipartUpload(key, localPath, {
       partSize: opts?.partSize,
       mime: opts?.mimeType,
       headers: opts?.headers,
@@ -265,7 +303,7 @@ export class OssDriver implements IStorageDriver {
         if (cp && opts?.onCheckpoint) opts.onCheckpoint(cp)
         opts?.onProgress?.(Math.round(pct * size), size)
       }
-    } as never)) as unknown as { res?: { headers: Record<string, string> } }
+    } as never)
     const meta = await this.headObject(bucket, key)
     return { meta }
   }
