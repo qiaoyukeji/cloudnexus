@@ -27,7 +27,8 @@ import {
   type IStorageDriver,
   type ListOptions,
   type ObjectMeta,
-  type ObjectPage
+  type ObjectPage,
+  type Throttle
 } from '@shared/types'
 import { UpyunRestClient } from './upyun/rest'
 import { counterStream, errText, mimeFromExt, runWithConcurrency } from './util'
@@ -141,7 +142,7 @@ export class UpyunDriver implements IStorageDriver {
       return this.s3ListSingleLevel(bucket, opts)
     }
     if (opts.delimiter && rest) {
-      return this.restListSingleLevel(bucket, opts.prefix ?? '', opts.maxKeys ?? 500)
+      return this.restListSingleLevel(bucket, opts.prefix ?? '', opts.maxKeys ?? 500, opts.continuationToken)
     }
     // 递归（同步引擎 / 深度搜索）
     if (rest) return this.restRecursive(bucket, opts.prefix ?? '')
@@ -200,12 +201,25 @@ export class UpyunDriver implements IStorageDriver {
     return { items: out, prefixes: [], nextToken: undefined }
   }
 
-  /** REST 单层列举（x-list-iter 分页） */
-  private async restListSingleLevel(bucket: string, prefix: string, maxKeys: number): Promise<ObjectPage> {
+  /**
+   * REST 单层列举（x-list-iter 分页）
+   *
+   * 又拍云的迭代器语义：请求头 x-list-iter 传入「上一页响应头返回的迭代值」，
+   * 响应头 x-list-iter 返回「下一页的起点」。因此返回给上层的 nextToken
+   * 必须是**最后一次响应**给出的迭代值——它尚未作为请求参数使用过；
+   * 而 continuationToken 则是上一页的 nextToken，必须作为本轮的请求参数透传，
+   * 否则「加载更多」永远回到第一页（审计 P1-4）。
+   */
+  private async restListSingleLevel(
+    bucket: string,
+    prefix: string,
+    maxKeys: number,
+    startIter?: string
+  ): Promise<ObjectPage> {
     const rest = this.requireRest()
     const items: ObjectMeta[] = []
     const prefixes: string[] = []
-    let iter: string | undefined
+    let iter: string | undefined = startIter
     let lastIter: string | undefined
     do {
       const r = await rest.listDir(bucket, prefix, iter, Math.min(maxKeys, 1000))
@@ -220,8 +234,9 @@ export class UpyunDriver implements IStorageDriver {
             mimeType: f.mimeType
           })
       }
+      // 本次响应的 iter 指向下一页起点
+      lastIter = r.iter
       iter = r.iter
-      if (iter) lastIter = iter
     } while (iter && items.length + prefixes.length < maxKeys)
     return { items, prefixes, nextToken: lastIter }
   }
@@ -325,7 +340,13 @@ export class UpyunDriver implements IStorageDriver {
     bucket: string,
     key: string,
     localPath: string,
-    opts?: { mimeType?: string; headers?: Record<string, string>; onProgress?: (t: number, total: number) => void; token?: string }
+    opts?: {
+      mimeType?: string
+      headers?: Record<string, string>
+      onProgress?: (t: number, total: number) => void
+      token?: string
+      throttle?: Throttle | null
+    }
   ): Promise<ObjectMeta> {
     const size = statSync(localPath).size
     // REST 优先（Content-MD5 服务端校验）
@@ -333,13 +354,16 @@ export class UpyunDriver implements IStorageDriver {
       await this.rest.putFile(bucket, key, localPath, {
         mimeType: opts?.mimeType,
         signal: this.registerAbort(opts?.token),
-        onProgress: opts?.onProgress
+        onProgress: opts?.onProgress,
+        throttle: opts?.throttle
       })
       opts?.onProgress?.(size, size)
       return await this.headObject(bucket, key)
     }
     // S3 兜底
-    const body = createReadStream(localPath)
+    const body = opts?.throttle
+      ? (createReadStream(localPath).pipe(opts.throttle.wrapStream()) as never)
+      : (createReadStream(localPath) as never)
     await this.s3Send<unknown>(
       new PutObjectCommand({
         Bucket: bucket,

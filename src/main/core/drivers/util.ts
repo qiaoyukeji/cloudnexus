@@ -149,17 +149,19 @@ export function conflictRenameKey(key: string, seq = 1): string {
   return `${dir}${base} (${seq})${ext}`
 }
 
-/** 冲突副本命名（双向同步败方，需求 6.5.5.3）：foo.txt -> foo.conflict-20261128T101010.txt */
+/**
+ * 冲突副本命名（双向同步败方，需求 6.5.5.3）：foo.txt -> foo.conflict-20261128T101010.txt
+ *
+ * 同时兼容 Windows 的反斜杠与 POSIX 的正斜杠路径分隔符。
+ */
 export function conflictCopyKey(key: string, suffix = 'conflict'): string {
-  const slash = key.lastIndexOf('/')
-  const dir = slash >= 0 ? key.slice(0, slash + 1) : ''
-  const name = key.slice(slash + 1)
-  const dot = name.lastIndexOf('.')
-  // 去掉毫秒分隔点：20261128T101010.123 → 取前 14 位得 20261128T101010
+  const dot = key.lastIndexOf('.')
+  const sep = Math.max(key.lastIndexOf('\\'), key.lastIndexOf('/'))
+  // 去掉毫秒分隔点：20261128T101010.123 → 20261128T101010（否则会得到带双点的文件名）
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').replace(/\..*$/, '').slice(0, 14)
-  const base = dot > 0 ? name.slice(0, dot) : name
-  const ext = dot > 0 ? name.slice(dot) : ''
-  return `${dir}${base}.${suffix}-${stamp}${ext}`
+  const base = dot > sep ? key.slice(0, dot) : key
+  const ext = dot > sep ? key.slice(dot) : ''
+  return `${base}.${suffix}-${stamp}${ext}`
 }
 
 /**
@@ -189,5 +191,25 @@ export function errText(e: unknown): string {
     return JSON.stringify(e).slice(0, 500)
   } catch {
     return String(e)
+  }
+}
+
+/**
+ * 超时兜底。
+ * 部分第三方 SDK 在网络异常时不回调完成事件，若无兜底会让传输任务永久挂起
+ * （审计 P0-1 同类问题）。超时后抛出可识别错误，任务转入失败态而非永久运行。
+ */
+export async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        // 不 unref：等待期间应保持事件循环活跃，避免传输任务被静默搁置
+        timer = setTimeout(() => reject(new Error(`${label}超时（${Math.round(ms / 1000)}s）`)), ms)
+      })
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
   }
 }

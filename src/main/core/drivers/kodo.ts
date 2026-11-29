@@ -1,6 +1,9 @@
 // 七牛 Kodo 驱动 v2：官方 Node SDK（qiniu 8.x）
 // 认证/列举/上传/删除等全部经官方 SDK（签名实现风险归零）；qetag 完整性校验保留
-import { statSync } from 'fs'
+import { statSync, unlinkSync } from 'fs'
+import { createHash } from 'crypto'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import {
   DEFAULT_CAPS,
   type AccountCredentials,
@@ -11,11 +14,30 @@ import {
   type ObjectMeta,
   type ObjectPage,
   type RestoreState,
-  type StorageClass
+  type StorageClass,
+  type Throttle
 } from '@shared/types'
 import { QiniuClient } from './kodo/client'
 import { computeQetag } from './kodo/qetag'
 import { runWithConcurrency } from './util'
+
+/** 表单上传阈值：小于此值走表单（单次请求，最稳），之上走分片 v2（支持断点续传） */
+const FORM_UPLOAD_MAX_BYTES = 8 * 1024 * 1024
+
+/** 是否为标准 qetag（32 位十六进制） */
+function isQetagLike(hash: string | undefined): boolean {
+  return !!hash && /^[0-9a-f]{32}$/i.test(hash)
+}
+
+/**
+ * 分片上传断点记录文件路径。
+ * 以 bucket+key 派生稳定文件名，使同一对象的上传重试能复用断点；
+ * 存放于系统临时目录，上传成功后由调用方删除。
+ */
+function resumeRecordPath(bucket: string, key: string): string {
+  const h = createHash('sha1').update(`${bucket}\u0000${key}`).digest('hex').slice(0, 24)
+  return join(tmpdir(), 'cloudnexus-kodo-resume', `${h}.rec`)
+}
 
 function mapType(type: number): StorageClass {
   // 0 标准 / 1 低频 / 2 归档 / 3 深度归档 / 4 归档直读 / 5 智能分层（需求 10.3）
@@ -110,12 +132,18 @@ export class KodoDriver implements IStorageDriver {
     bucket: string,
     key: string,
     localPath: string,
-    opts?: { mimeType?: string; headers?: Record<string, string>; onProgress?: (t: number, total: number) => void; token?: string }
+    opts?: {
+      mimeType?: string
+      headers?: Record<string, string>
+      onProgress?: (t: number, total: number) => void
+      token?: string
+      throttle?: Throttle | null
+    }
   ): Promise<ObjectMeta> {
     const size = statSync(localPath).size
     opts?.onProgress?.(0, size)
     // SDK 表单上传；返回体含服务端 hash → 与本地 qetag 比对（需求 6.3.6 完整性）
-    const serverHash = await this.client.putFileWithHash(bucket, key, localPath, opts?.mimeType)
+    const serverHash = await this.client.putFileWithHash(bucket, key, localPath, opts?.mimeType, opts?.throttle)
     const localHash = await computeQetag(localPath)
     if (serverHash && localHash && serverHash !== localHash) {
       throw new Error(`七牛上传完整性校验失败：服务端 hash ${serverHash} 与本地 qetag ${localHash} 不一致`)
@@ -147,15 +175,50 @@ export class KodoDriver implements IStorageDriver {
     }
   ): Promise<{ meta: ObjectMeta; checkpoint?: unknown }> {
     const size = statSync(localPath).size
-    // 七牛大文件：SDK 表单上传（≤1GB，官方通道实测可用）；
-    // SDK 分片 v2（putFileV2）当前存在挂起问题，待官方修复后恢复断点续传（见技术文档已知限制）
-    const serverHash = await this.client.putFileWithHash(bucket, key, localPath, opts?.mimeType)
+
+    // 小文件走表单上传：单次请求即可，无分片开销，稳定性最高
+    if (size <= FORM_UPLOAD_MAX_BYTES) {
+      const serverHash = await this.client.putFileWithHash(bucket, key, localPath, opts?.mimeType)
+      const localHash = await computeQetag(localPath)
+      if (serverHash && localHash && serverHash !== localHash) {
+        throw new Error(`七牛上传完整性校验失败：服务端 hash ${serverHash} 与本地 qetag ${localHash} 不一致`)
+      }
+      opts?.onProgress?.(size, size)
+      const meta = await this.headObject(bucket, key)
+      return { meta }
+    }
+
+    // 大文件走分片 v2：支持断点续传，记录文件跨进程保留
+    const cp = opts?.checkpoint as { recordFile?: string } | undefined
+    const recordFile = cp?.recordFile ?? resumeRecordPath(bucket, key)
+    try {
+      await this.client.resumableUpload(bucket, key, localPath, {
+        mimeType: opts?.mimeType,
+        partSize: opts?.partSize,
+        recordFile,
+        onProgress: opts?.onProgress
+      })
+    } catch (e) {
+      // 失败时保留记录文件，下次重试可从断点继续
+      opts?.onCheckpoint?.({ recordFile })
+      throw e
+    }
+    // 上传成功后清理断点记录文件
+    try {
+      unlinkSync(recordFile)
+    } catch {
+      /* 记录文件可能已被 SDK 清理，忽略 */
+    }
+
+    const meta = await this.headObject(bucket, key)
+    // 服务端 hash 与本地 qetag 比对。
+    // 仅当两者都是标准 qetag（32 位十六进制）时才比较：
+    // 分片上传在部分场景下服务端返回的 etag 形态与表单不同，强行比较会误报
     const localHash = await computeQetag(localPath)
-    if (serverHash && localHash && serverHash !== localHash) {
-      throw new Error(`七牛上传完整性校验失败：服务端 hash ${serverHash} 与本地 qetag ${localHash} 不一致`)
+    if (isQetagLike(meta.etag) && isQetagLike(localHash) && meta.etag !== localHash) {
+      throw new Error(`七牛上传完整性校验失败：服务端 hash ${meta.etag} 与本地 qetag ${localHash} 不一致`)
     }
     opts?.onProgress?.(size, size)
-    const meta = await this.headObject(bucket, key)
     return { meta }
   }
 

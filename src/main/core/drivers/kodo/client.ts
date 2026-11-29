@@ -3,14 +3,18 @@
 // 上传：小文件 form_up.putFile；大文件 resume_up.putFileV2（分片 v2）
 // 区域：/v4/query 自动探测 → 自定义 Zone（上传/下载域名）
 import qiniu from 'qiniu'
-import { createReadStream, statSync } from 'fs'
+import { createReadStream, mkdirSync, statSync } from 'fs'
+import { dirname } from 'path'
 import { Readable } from 'stream'
-import { counterStream } from '../util'
+import { counterStream, withTimeout } from '../util'
 import { urlsafeBase64 } from './qetag'
 import { putTimeToSeconds } from './time'
+import type { Throttle } from '@shared/types'
 
 const UC_URL = 'https://uc.qiniuapi.com'
 const QUERY_URL = 'https://api.qiniu.com/v4/query'
+/** 分片上传超时兜底（30 分钟）：SDK 网络异常不回调时避免任务永久挂起 */
+const RESUMABLE_TIMEOUT_MS = 30 * 60 * 1000
 
 export interface RestListResult {
   files: Array<{ name: string; isFolder: boolean; size: number; mtimeSec: number; mimeType?: string; type?: number }>
@@ -167,7 +171,8 @@ export class QiniuClient {
     bucket: string,
     key: string,
     localPath: string,
-    mimeType?: string
+    mimeType?: string,
+    throttle?: Throttle | null
   ): Promise<string | undefined> {
     statSize(localPath)
     const putPolicy = new qiniu.rs.PutPolicy({ scope: `${bucket}:${key}` })
@@ -176,6 +181,14 @@ export class QiniuClient {
     const uploader = new qiniu.form_up.FormUploader(this.config)
     const extra = new qiniu.form_up.PutExtra()
     if (mimeType) extra.mimeType = mimeType
+    if (throttle) {
+      // 限速上传：传经令牌桶包装的流，SDK 不再自行读文件
+      const stream = createReadStream(localPath).pipe(throttle.wrapStream())
+      const { body } = await sdkCall<{ key?: string; hash?: string }>((done) =>
+        uploader.putStream(token, key, stream, extra, done)
+      )
+      return body?.hash
+    }
     const { body } = await sdkCall<{ key?: string; hash?: string }>((done) =>
       uploader.putFile(token, key, localPath, extra, done)
     )
@@ -199,6 +212,14 @@ export class QiniuClient {
     const putPolicy = new qiniu.rs.PutPolicy({ scope: `${bucket}:${key}` })
     const token = putPolicy.uploadToken(this.mac)
     await this.applyUploadZone(bucket)
+    // 断点记录文件由 SDK 直接写入，目录必须先存在
+    if (opts?.recordFile) {
+      try {
+        mkdirSync(dirname(opts.recordFile), { recursive: true })
+      } catch {
+        /* 目录创建失败时交由 SDK 报错，不在此处吞掉 */
+      }
+    }
     const uploader = new qiniu.resume_up.ResumeUploader(this.config)
     const partSizeMB = opts?.partSize ? Math.round(opts.partSize / (1024 * 1024)) : undefined
     const extra = qiniu.resume_up.PutExtra.create(
@@ -210,7 +231,12 @@ export class QiniuClient {
       partSizeMB,
       'v2'
     )
-    await sdkCall((done) => uploader.putFileV2(token, key, localPath, extra, done))
+    // 超时兜底：SDK 在网络异常时可能不回调完成事件，无兜底会让任务永久挂起
+    await withTimeout(
+      sdkCall((done) => uploader.putFileV2(token, key, localPath, extra, done)),
+      RESUMABLE_TIMEOUT_MS,
+      '七牛分片上传'
+    )
     opts?.onCheckpoint?.({ recordFile: opts.recordFile })
   }
 
@@ -262,24 +288,74 @@ export class QiniuClient {
     return domains
   }
 
-  /** 默认下载域名：空间绑定的第一个域名（七牛自动查询） */
+  /**
+   * 解析可用的下载域名（审计 P1-17）。
+   *
+   * 回退链：空间绑定域名 → 七牛源站(io)域名 → 上传(up)域名。
+   * 绑定域名缺失时，源站域名同样支持私有空间鉴权（io 域名 + token），
+   * 因此「未绑定域名就完全无法下载」的问题得以缓解。
+   */
+  private async resolveDownloadDomains(bucket: string): Promise<string[]> {
+    const out: string[] = []
+    const push = (d?: string): void => {
+      if (d && !out.includes(d)) out.push(d)
+    }
+    for (const d of await this.listBucketDomains(bucket)) push(d)
+    try {
+      const { up, io } = await this.ensureRegion(bucket)
+      push(io)
+      push(up)
+    } catch {
+      /* 区域探测失败时仅用绑定域名 */
+    }
+    return out
+  }
+
+  /**
+   * 签名有效期自适应（审计 P1-17）。
+   *
+   * 固定 1 小时会在传输大文件途中过期，导致下载中断。
+   * 按文件大小与保守速率下限估算所需时长，并留 1.5 倍余量与 5 分钟缓冲。
+   */
+  private adaptiveTtl(sizeBytes: number, ttlSeconds: number, ttlMax: number): number {
+    const MIN_RATE_BPS = 100 * 1024 // 保守速率下限：100 KB/s
+    const need = sizeBytes > 0 ? Math.ceil((sizeBytes / MIN_RATE_BPS) * 1.5) + 300 : 0
+    const requested = Math.max(60, ttlSeconds)
+    const cap = ttlMax > 0 ? ttlMax : 30 * 86400
+    return Math.min(Math.max(requested, need), cap)
+  }
+
+  /** 默认下载域名：空间绑定域名优先，其次七牛源站域名 */
   async getDefaultDomain(bucket: string): Promise<string | undefined> {
-    const domains = await this.listBucketDomains(bucket)
+    const domains = await this.resolveDownloadDomains(bucket)
     return domains[0]
   }
 
-  /** 私有下载链接（需求 10.3：e + HmacSHA1，协议规定算法）：域名取空间绑定的下载域名 */
-  async downloadUrl(bucket: string, key: string, ttlSeconds: number, ttlMax: number): Promise<string> {
-    const domains = await this.listBucketDomains(bucket)
+  /**
+   * 私有下载链接（需求 10.3：e + HmacSHA1，协议规定算法）。
+   *
+   * 签名算法对齐官方 SDK 的 privateDownloadUrl：
+   *   token = urlsafe_base64(HMAC-SHA1(secretKey, `<path>?e=<deadline>`))
+   * 注意 qiniu.util.hmacSha1 的参数顺序是 (data, key)。
+   */
+  async downloadUrl(
+    bucket: string,
+    key: string,
+    ttlSeconds: number,
+    ttlMax: number,
+    sizeBytes?: number
+  ): Promise<string> {
+    const domains = await this.resolveDownloadDomains(bucket)
     if (!domains.length) {
-      throw new Error('该空间未绑定下载域名：请在七牛控制台绑定域名后重试（或使用临时外链以外的方式分发）')
+      throw new Error('该空间没有可用的下载域名：请检查七牛控制台的空间绑定，或确认网络可达七牛源站域名')
     }
     const escKey = key.split('/').map((s) => encodeURIComponent(s)).join('/')
     const path = `/${escKey}`
-    const deadline = Math.floor(Date.now() / 1000) + Math.max(60, Math.min(ttlSeconds, ttlMax > 0 ? ttlMax : 30 * 86400))
+    const ttl = this.adaptiveTtl(sizeBytes ?? 0, ttlSeconds, ttlMax)
+    const deadline = Math.floor(Date.now() / 1000) + ttl
     // 私有下载凭证为七牛协议强制算法（HMAC-SHA1），复用官方 SDK 内置原语计算
-    const signStr = `${path}?e=${deadline}\n`
-    const sign = urlsafeBase64(qiniu.util.hmacSha1(this.sk, signStr))
+    const signStr = `${path}?e=${deadline}`
+    const sign = urlsafeBase64(qiniu.util.hmacSha1(signStr, this.sk))
     return `https://${domains[0]}${path}?e=${deadline}&token=${this.ak}:${sign}`
   }
 
@@ -288,7 +364,15 @@ export class QiniuClient {
     key: string,
     opts?: { rangeStart?: number; rangeEnd?: number; signal?: AbortSignal; onProgress?: (t: number, total: number) => void }
   ): Promise<NodeJS.ReadableStream> {
-    const base = await this.downloadUrl(bucket, key, 3600, 30 * 86400)
+    // 先取文件大小用于自适应签名有效期；取不到时按 0 处理（走最小 TTL）
+    let size = 0
+    try {
+      const st = await this.head(bucket, key)
+      size = st.size
+    } catch {
+      /* 忽略：签名仍可用，只是有效期按最小值算 */
+    }
+    const base = await this.downloadUrl(bucket, key, 3600, 30 * 86400, size)
     const headers: Record<string, string> = {}
     if (opts?.rangeStart !== undefined) {
       headers.Range = `bytes=${opts.rangeStart}-${opts.rangeEnd ?? ''}`

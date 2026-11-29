@@ -184,9 +184,14 @@ export function registerIpc(ctx: IpcContext): void {
     (await getDriver(p.accountId).getDefaultDomain?.(p.bucket)) ?? undefined
   )
 
-  handle('objects:multipartList', (p: { accountId: string; bucket: string }) =>
-    getDriver(p.accountId).listMultipartUploads?.(p.bucket) ?? []
-  )
+  handle('objects:multipartList', (p: { accountId: string; bucket: string }) => {
+    const d = getDriver(p.accountId)
+    // 不支持的厂商必须明确报错，不能返回空数组——否则用户会误以为没有遗留碎片
+    if (!d.listMultipartUploads) {
+      throw new Error('该厂商未提供未完成分片任务的列举接口，无法查看碎片')
+    }
+    return d.listMultipartUploads(p.bucket)
+  })
 
   handle('objects:multipartAbort', (p: { accountId: string; bucket: string; key: string; uploadId: string }) =>
     getDriver(p.accountId).abortMultipartUpload?.(p.bucket, p.key, p.uploadId)

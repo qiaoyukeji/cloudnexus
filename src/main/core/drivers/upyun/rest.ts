@@ -6,6 +6,7 @@ import { createReadStream, statSync } from 'fs'
 import { open } from 'fs/promises'
 import { Readable } from 'stream'
 import { counterStream } from '../util'
+import type { Throttle } from '@shared/types'
 
 function md5(s: string): string {
   return createHash('md5').update(s, 'utf-8').digest('hex')
@@ -123,13 +124,20 @@ export class UpyunRestClient {
     bucket: string,
     key: string,
     localPath: string,
-    opts?: { mimeType?: string; signal?: AbortSignal; onProgress?: (t: number, total: number) => void }
+    opts?: {
+      mimeType?: string
+      signal?: AbortSignal
+      onProgress?: (t: number, total: number) => void
+      throttle?: Throttle | null
+    }
   ): Promise<void> {
     const size = statSync(localPath).size
     const path = `/${bucket}/${key.replace(/^\/+/, '')}`
     const contentMd5 = await md5FileBase64(localPath)
     const counter = counterStream((n) => opts?.onProgress?.(n, size), 300)
-    const stream = createReadStream(localPath).pipe(counter)
+    // 上传限速：把文件流经令牌桶包装后再交给 fetch
+    const source = createReadStream(localPath).pipe(counter)
+    const stream = opts?.throttle ? source.pipe(opts.throttle.wrapStream()) : source
     const headers = this.authHeaders('PUT', path, size, {
       'Content-Type': opts?.mimeType ?? 'application/octet-stream',
       'Content-MD5': contentMd5
@@ -290,16 +298,6 @@ export class UpyunRestClient {
     if (!res.ok) throw new Error(`又拍云删除失败: HTTP ${res.status}`)
   }
 
-  /** 删除空目录（仅限空目录；递归清理由驱动层逐个删除实现） */
-  async deleteDir(bucket: string, dirPath: string): Promise<void> {
-    const path = `/${bucket}/${dirPath.replace(/^\/+/, '').replace(/\/+$/, '')}/`
-    const res = await fetch(`https://${REST_HOST}${encodePath(path)}`, {
-      method: 'DELETE',
-      headers: this.authHeaders('DELETE', path, 0)
-    })
-    if (!res.ok) throw new Error(`又拍云目录删除失败: HTTP ${res.status}`)
-  }
-
   /** 同桶复制（仅文件） */
   async copy(bucket: string, srcKey: string, dstKey: string): Promise<void> {
     const dstPath = `/${bucket}/${dstKey.replace(/^\/+/, '')}`
@@ -312,20 +310,6 @@ export class UpyunRestClient {
       })
     })
     if (!res.ok) throw new Error(`又拍云复制失败: HTTP ${res.status}`)
-  }
-
-  /** 同桶移动（仅文件；移动不触发自动刷新） */
-  async move(bucket: string, srcKey: string, dstKey: string): Promise<void> {
-    const dstPath = `/${bucket}/${dstKey.replace(/^\/+/, '')}`
-    const srcUri = encodePath(`/${bucket}/${srcKey.replace(/^\/+/, '')}`)
-    const res = await fetch(`https://${REST_HOST}${encodePath(dstPath)}`, {
-      method: 'PUT',
-      headers: this.authHeaders('PUT', dstPath, 0, {
-        'X-Upyun-Move-Source': srcUri,
-        'Content-Length': '0'
-      })
-    })
-    if (!res.ok) throw new Error(`又拍云移动失败: HTTP ${res.status}`)
   }
 
   /** 空间用量（字节） */

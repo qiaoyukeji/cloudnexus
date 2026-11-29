@@ -1,7 +1,7 @@
 // 腾讯云 COS 驱动（官方 SDK cos-nodejs-sdk-v5，回调式 API 统一包 Promise）
 // 能力清单依据需求文档 V1.2 第 10.2 节：列举/批量删除 ≤1000、分片 ≤10000 片 1MB–5GB、CRC64 服务端返回、restore 分档
 import COS from 'cos-nodejs-sdk-v5'
-import { statSync } from 'fs'
+import { createReadStream, statSync } from 'fs'
 import { createHash, createHmac } from 'crypto'
 import {
   DEFAULT_CAPS,
@@ -14,7 +14,8 @@ import {
   type ObjectMeta,
   type ObjectPage,
   type RestoreState,
-  type StorageClass
+  type StorageClass,
+  type Throttle
 } from '@shared/types'
 import { errText } from './util'
 
@@ -205,17 +206,29 @@ export class CosDriver implements IStorageDriver {
     bucket: string,
     key: string,
     localPath: string,
-    opts?: { mimeType?: string; headers?: Record<string, string>; onProgress?: (t: number, total: number) => void; token?: string }
+    opts?: {
+      mimeType?: string
+      headers?: Record<string, string>
+      onProgress?: (t: number, total: number) => void
+      token?: string
+      throttle?: Throttle | null
+    }
   ): Promise<ObjectMeta> {
     const size = statSync(localPath).size
     const params: Record<string, unknown> = {
       Bucket: bucket,
       Region: this.regionFor(bucket),
       Key: key,
-      FilePath: localPath,
       onProgress: (pd: { loaded?: number; total?: number }) => {
         if (pd?.loaded !== undefined) opts?.onProgress?.(pd.loaded, pd.total ?? size)
       }
+    }
+    if (opts?.throttle) {
+      // 限速上传：传经令牌桶包装的流，并显式给出长度避免退化为 chunked
+      params.Body = createReadStream(localPath).pipe(opts.throttle.wrapStream())
+      params.ContentLength = size
+    } else {
+      params.FilePath = localPath
     }
     if (opts?.mimeType) params.ContentType = opts.mimeType
     if (opts?.headers) params.Headers = opts.headers
@@ -411,5 +424,54 @@ export class CosDriver implements IStorageDriver {
       objectCount: objectCount ?? undefined,
       asOf: new Date().toISOString()
     }
+  }
+
+  /**
+   * 列举未完成的分块上传任务（审计 P1-5）。
+   * COS 的 ListMultipartUploads 通过 key-marker + upload-id-marker 分页。
+   */
+  async listMultipartUploads(
+    bucket: string
+  ): Promise<Array<{ key: string; uploadId: string; initiated?: string }>> {
+    const out: Array<{ key: string; uploadId: string; initiated?: string }> = []
+    let keyMarker = ''
+    let uploadIdMarker = ''
+    for (let guard = 0; guard < 50; guard++) {
+      const params: Record<string, unknown> = {
+        Bucket: bucket,
+        Region: this.regionFor(bucket),
+        Prefix: '',
+        MaxUploads: 1000
+      }
+      if (keyMarker) params.KeyMarker = keyMarker
+      if (uploadIdMarker) params.UploadIdMarker = uploadIdMarker
+      const data = await this.call<{
+        ListMultipartUploadsResult?: {
+          Upload?: Array<{ Key?: string; UploadId?: string; Initiated?: string }>
+          IsTruncated?: boolean | string
+          NextKeyMarker?: string
+          NextUploadIdMarker?: string
+        }
+      }>('multipartList', params)
+      const res = data.ListMultipartUploadsResult ?? {}
+      for (const u of res.Upload ?? []) {
+        out.push({ key: u.Key ?? '', uploadId: u.UploadId ?? '', initiated: u.Initiated })
+      }
+      const truncated = res.IsTruncated === true || res.IsTruncated === 'true'
+      if (!truncated || !res.NextKeyMarker) break
+      keyMarker = res.NextKeyMarker
+      uploadIdMarker = res.NextUploadIdMarker ?? ''
+    }
+    return out
+  }
+
+  /** 中止未完成的分块上传任务，释放已上传分块占用的存储 */
+  async abortMultipartUpload(bucket: string, key: string, uploadId: string): Promise<void> {
+    await this.call<unknown>('multipartAbort', {
+      Bucket: bucket,
+      Region: this.regionFor(bucket),
+      Key: key,
+      UploadId: uploadId
+    })
   }
 }
