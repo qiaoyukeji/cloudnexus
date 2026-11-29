@@ -61,7 +61,7 @@ onMounted(async () => {
     <div class="panel-title" style="cursor: pointer" @click="collapsed = !collapsed">
       <span>
         任务队列
-        <span class="sub-text" style="margin-left: 8px">
+        <span class="sub-text u-ml-8">
           运行 {{ runningCount }} · 失败 <span :style="failCount ? 'color: var(--c-danger); font-weight: 600' : ''">{{ failCount }}</span>
         </span>
       </span>
@@ -74,7 +74,7 @@ onMounted(async () => {
           <el-radio-button value="upload">上传</el-radio-button>
           <el-radio-button value="download">下载</el-radio-button>
         </el-radio-group>
-        <span class="sub-text" style="align-self: center">任务持久化，重启后自动续传；点击行可在右侧查看详情</span>
+        <span class="sub-text u-self-center">任务持久化，重启后自动续传；点击行可在右侧查看详情</span>
       </div>
       <el-table
         :data="rows"

@@ -25,19 +25,19 @@ async function start(): Promise<void> {
         <img src="/icon.png" style="width: 64px; height: 64px; border-radius: 14px" alt="logo" />
         <div>
           <div style="font-size: 20px; font-weight: 600">
-            {{ APP_NAME }} <span style="font-weight: 400; color: var(--c-text-sub)">{{ APP_NAME_EN }}</span>
+            {{ APP_NAME }} <span class="u-muted">{{ APP_NAME_EN }}</span>
           </div>
           <div class="sub-text" style="margin-top: 2px">
             多云对象存储，一个入口管理 —— 凭据加密、本地直连、无中转
           </div>
         </div>
-        <div style="flex: 1" />
+        <div class="u-flex-1" />
         <div class="sub-text" style="text-align: right">
           支持平台<br />Windows 10 (19045+) / 11 · x64
         </div>
       </div>
 
-      <el-divider style="margin: 18px 0" />
+      <el-divider class="u-my-18" />
 
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
         <div v-for="f in features" :key="f.title" class="feature-card">
@@ -49,12 +49,12 @@ async function start(): Promise<void> {
         </div>
       </div>
 
-      <el-divider style="margin: 18px 0" />
+      <el-divider class="u-my-18" />
 
       <div style="display: flex; align-items: center; gap: 10px">
         <el-button type="primary" size="default" @click="start">开始使用</el-button>
         <span class="sub-text">版本信息与开源地址见「关于」（顶栏右侧）</span>
-        <div style="flex: 1" />
+        <div class="u-flex-1" />
         <a class="ext-link" @click="openExternal(REPO_URL)">项目主页 ↗</a>
       </div>
     </div>
