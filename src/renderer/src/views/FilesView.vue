@@ -1,11 +1,11 @@
 // 文件管理：左树（分组/账号/Bucket）+ 中表格（勾选/拖拽上传）+ 右详情联动
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Upload, Download, FolderAdd, Delete, Link, CopyDocument, Refresh, Plus,
   View, Lightning, PieChart, DeleteFilled, Search, Document, ArrowRight, Edit,
-  Coin, Collection, Cpu, Check
+  MoreFilled, ArrowDown, List, Grid
 } from '@element-plus/icons-vue'
 import { call, fmtSize, fmtTime } from '../api'
 import { store } from '../store'
@@ -49,6 +49,8 @@ const policy = ref<ConflictPolicy>(DEFAULT_SETTINGS.conflictPolicy)
 const viewMode = ref<'list' | 'grid'>('list')
 const dragging = ref(false)
 const dragDepth = ref(0)
+/** 「更多操作」折叠面板的展开状态 */
+const moreOpen = ref(false)
 
 const accountOpen = ref(false)
 const accountEditing = ref<AccountView | null>(null)
@@ -501,7 +503,134 @@ function resetBuckets(): void {
   for (const k of Object.keys(buckets)) delete buckets[k]
 }
 
-onMounted(() => void loadAccounts())
+// ---------- 折叠下拉面板（更多操作） ----------
+
+/** 触发「更多操作」中的某项：先收起面板，再执行，避免弹窗叠在面板上 */
+async function runMore(fn: () => void | Promise<void>): Promise<void> {
+  moreOpen.value = false
+  await fn()
+}
+
+// ---------- 树节点右键上下文菜单 ----------
+
+interface CtxMenu {
+  x: number
+  y: number
+  key: string
+  label: string
+}
+
+const ctx = ref<CtxMenu | null>(null)
+const ctxEl = ref<HTMLElement | null>(null)
+
+function onNodeContextMenu(event: MouseEvent, data: { key: string; label?: string }): void {
+  const k = String(data.key)
+  if (!k.startsWith('acc:') && !k.startsWith('bucket:')) return
+  event.preventDefault()
+  event.stopPropagation()
+  // 贴边时收敛位置，避免菜单溢出窗口
+  const x = Math.min(event.clientX, window.innerWidth - 232)
+  const y = Math.min(event.clientY, window.innerHeight - 300)
+  ctx.value = { x, y, key: k, label: String(data.label ?? '') }
+}
+
+function closeCtx(): void {
+  ctx.value = null
+}
+
+function ctxAccountId(): string | null {
+  const c = ctx.value
+  if (!c) return null
+  if (c.key.startsWith('bucket:')) return c.key.split(':')[1] ?? null
+  if (c.key.startsWith('acc:')) return c.key.slice(4)
+  return null
+}
+
+function ctxBucket(): string | null {
+  const c = ctx.value
+  if (!c || !c.key.startsWith('bucket:')) return null
+  return c.key.split(':').slice(2).join(':')
+}
+
+/** 定位到右键的 Bucket 并加载其内容（不改变当前已选账号时无需重复加载） */
+async function ctxFocusBucket(): Promise<boolean> {
+  const aid = ctxAccountId()
+  const bucket = ctxBucket()
+  if (!aid) return false
+  if (bucket) {
+    if (selAccountId.value !== aid || selBucket.value !== bucket) await openBucket(aid, bucket)
+    return true
+  }
+  await loadBuckets(aid).catch((e) => ElMessage.error((e as Error).message))
+  return true
+}
+
+async function ctxOpenBucket(): Promise<void> {
+  const ok = await ctxFocusBucket()
+  closeCtx()
+  if (!ok) return
+}
+
+async function ctxUploadFiles(): Promise<void> {
+  const ok = await ctxFocusBucket()
+  closeCtx()
+  if (ok) await uploadFiles()
+}
+
+async function ctxUploadFolder(): Promise<void> {
+  const ok = await ctxFocusBucket()
+  closeCtx()
+  if (ok) await uploadFolder()
+}
+
+async function ctxDownloadFolder(): Promise<void> {
+  const ok = await ctxFocusBucket()
+  closeCtx()
+  if (ok) await downloadFolder()
+}
+
+async function ctxMkdir(): Promise<void> {
+  const ok = await ctxFocusBucket()
+  closeCtx()
+  if (ok) await mkdir()
+}
+
+async function ctxMultipart(): Promise<void> {
+  const ok = await ctxFocusBucket()
+  closeCtx()
+  if (ok) await openMultipart()
+}
+
+async function ctxStat(): Promise<void> {
+  const ok = await ctxFocusBucket()
+  closeCtx()
+  if (ok) await openStat()
+}
+
+function ctxEditAccount(): void {
+  const id = ctxAccountId()
+  closeCtx()
+  if (id) editAccountById(id)
+}
+
+async function ctxDeleteAccount(): Promise<void> {
+  const id = ctxAccountId()
+  closeCtx()
+  if (id) await delAccountById(id)
+}
+
+/** 点击菜单外部时自动关闭 */
+function onDocClick(e: MouseEvent): void {
+  if (!ctx.value) return
+  const el = ctxEl.value
+  if (el && !el.contains(e.target as Node)) closeCtx()
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocClick)
+  void loadAccounts()
+})
+onUnmounted(() => document.removeEventListener('click', onDocClick))
 </script>
 
 <template>
@@ -529,6 +658,7 @@ onMounted(() => void loadAccounts())
         :props="{ label: 'label', children: 'children', isLeaf: 'leaf' }"
         default-expand-all
         @node-click="onNodeClick"
+        @node-contextmenu="onNodeContextMenu"
       >
         <template #default="{ data }">
           <span style="display: flex; align-items: center; gap: 2px; min-width: 0">
@@ -563,113 +693,98 @@ onMounted(() => void loadAccounts())
     >
       <div v-if="dragging" class="drop-hint">松开鼠标上传到当前目录：{{ prefix || '/' }}（文件夹请用工具栏按钮）</div>
 
-      <!-- 概览统计卡片 -->
-      <div class="stat-grid" style="padding: 10px 12px 2px">
-        <div class="stat-card">
-          <div class="stat-ico"><el-icon :size="16"><Coin /></el-icon></div>
-          <div class="stat-body">
-            <div class="stat-val">{{ accounts.length }}</div>
-            <div class="stat-lbl">存储账号</div>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-ico ok"><el-icon :size="16"><Collection /></el-icon></div>
-          <div class="stat-body">
-            <div class="stat-val">{{ bucketCount }}</div>
-            <div class="stat-lbl">空间（Bucket）</div>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-ico"><el-icon :size="16"><Cpu /></el-icon></div>
-          <div class="stat-body">
-            <div class="stat-val">{{ items.length }}</div>
-            <div class="stat-lbl">当前目录对象</div>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-ico" :class="selection.length ? 'warn' : ''"><el-icon :size="16"><Check /></el-icon></div>
-          <div class="stat-body">
-            <div class="stat-val">{{ selection.length }}</div>
-            <div class="stat-lbl">已勾选</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="file-toolbar">
-        <el-tooltip content="选择文件加入上传队列（冲突策略见右侧下拉）" placement="bottom">
-          <el-button size="small" :icon="Upload" @click="uploadFiles">上传</el-button>
+      <!-- 固定主按钮栏：高频传输操作常驻，低频运维功能收进「更多操作」 -->
+      <div class="action-bar">
+        <el-button size="small" type="primary" :icon="Upload" @click="uploadFiles">上传</el-button>
+        <el-tooltip content="递归上传整个文件夹（保留相对路径，自动排除 .git/ 等）" placement="bottom">
+          <el-button size="small" :icon="FolderAdd" @click="uploadFolder">上传文件夹</el-button>
         </el-tooltip>
-        <el-tooltip content="递归上传整个文件夹（保留相对路径，排除 .git/ 等）" placement="bottom">
-          <el-button size="small" :icon="FolderAdd" @click="uploadFolder">传文件夹</el-button>
+        <span class="action-sep" />
+        <el-tooltip content="下载已勾选的对象到本地目录" placement="bottom">
+          <el-button size="small" :icon="Download" :disabled="!selection.length" @click="downloadSelected()">
+            下载所选
+          </el-button>
         </el-tooltip>
-        <el-tooltip content="下载勾选的文件到本地目录" placement="bottom">
-          <el-button size="small" :icon="Download" :disabled="!selection.length" @click="downloadSelected()">下载所选</el-button>
-        </el-tooltip>
-        <el-tooltip content="按前缀下载当前目录全部对象（保持目录结构）" placement="bottom">
+        <el-tooltip content="按当前前缀下载整个目录（保持目录结构）" placement="bottom">
           <el-button size="small" :icon="Download" @click="downloadFolder">下载目录</el-button>
         </el-tooltip>
-        <el-divider direction="vertical" />
-        <el-tooltip content="新建虚拟目录（0 字节对象模拟）" placement="bottom">
-          <el-button size="small" :icon="FolderAdd" @click="mkdir" />
-        </el-tooltip>
-        <el-tooltip content="删除勾选对象（高危，二次确认）" placement="bottom">
-          <el-button size="small" type="danger" plain :icon="Delete" :disabled="!selection.length" @click="deleteSelected" />
-        </el-tooltip>
-        <el-divider direction="vertical" />
-        <el-tooltip content="批量生成勾选文件的临时外链，可导出 CSV" placement="bottom">
-          <el-button size="small" :icon="Link" :disabled="!selection.length" @click="batchLinks">批量外链</el-button>
-        </el-tooltip>
-        <el-tooltip content="清理遗留的分片上传任务（Abort）" placement="bottom">
-          <el-button size="small" :icon="DeleteFilled" @click="openMultipart">碎片</el-button>
-        </el-tooltip>
-          <el-tooltip content="Bucket 容量与对象数（按厂商能力展示）" placement="bottom">
-            <el-button size="small" :icon="PieChart" @click="openStat">统计</el-button>
-          </el-tooltip>
-          <el-divider direction="vertical" />
-          <el-tooltip content="多选后复制到目标目录前缀（并发执行）" placement="bottom">
-            <el-button size="small" :icon="CopyDocument" :disabled="!selection.length" @click="batchCopyMove(false)">复制到</el-button>
-          </el-tooltip>
-          <el-tooltip content="多选后移动到目标目录前缀（复制 + 删除源）" placement="bottom">
-            <el-button size="small" :icon="ArrowRight" :disabled="!selection.length" @click="batchCopyMove(true)">移动到</el-button>
-          </el-tooltip>
-          <el-tooltip content="导出当前前缀全部对象清单为 CSV" placement="bottom">
-            <el-button size="small" :icon="Document" @click="exportList">导出清单</el-button>
-          </el-tooltip>
-          <el-divider direction="vertical" />
-          <el-input
-            v-model="searchKeyword"
+
+        <span v-if="selection.length" class="sel-chip">已选 {{ selection.length }} 项</span>
+
+        <span class="action-sep" />
+        <!-- 低频功能收拢的折叠下拉面板 -->
+        <el-popover
+          v-model:visible="moreOpen"
+          placement="bottom-start"
+          :width="248"
+          trigger="click"
+          popper-class="more-popper"
+        >
+          <template #reference>
+            <el-button size="small" :icon="MoreFilled">
+              更多操作
+              <el-icon class="more-caret"><ArrowDown /></el-icon>
+            </el-button>
+          </template>
+          <div class="more-panel">
+            <div class="more-group-title">文件操作</div>
+            <button class="more-item" :disabled="!selBucket" @click="runMore(mkdir)">
+              <el-icon><FolderAdd /></el-icon>新建虚拟目录
+            </button>
+            <button class="more-item" :disabled="!selection.length" @click="runMore(batchLinks)">
+              <el-icon><Link /></el-icon>批量生成外链
+            </button>
+            <button class="more-item" :disabled="!selection.length" @click="runMore(() => batchCopyMove(false))">
+              <el-icon><CopyDocument /></el-icon>复制到目标目录
+            </button>
+            <button class="more-item" :disabled="!selection.length" @click="runMore(() => batchCopyMove(true))">
+              <el-icon><ArrowRight /></el-icon>移动到目标目录
+            </button>
+            <button class="more-item" :disabled="!selBucket" @click="runMore(exportList)">
+              <el-icon><Document /></el-icon>导出对象清单 CSV
+            </button>
+
+            <div class="more-group-title">空间运维</div>
+            <button class="more-item" :disabled="!selBucket" @click="runMore(openMultipart)">
+              <el-icon><DeleteFilled /></el-icon>分片碎片管理
+            </button>
+            <button class="more-item" :disabled="!selBucket" @click="runMore(openStat)">
+              <el-icon><PieChart /></el-icon>Bucket 容量与统计
+            </button>
+
+            <div class="more-group-title">高危操作</div>
+            <button class="more-item danger" :disabled="!selection.length" @click="runMore(deleteSelected)">
+              <el-icon><Delete /></el-icon>删除勾选对象
+            </button>
+          </div>
+        </el-popover>
+
+        <div class="action-grow" />
+        <el-tooltip content="列表视图" placement="bottom">
+          <el-button
             size="small"
-            placeholder="搜索关键字"
-            style="width: 130px"
-            clearable
-            @keyup.enter="deepSearch"
-          />
-          <el-select v-model="searchMode" size="small" style="width: 92px">
-            <el-option value="substring" label="子串匹配" />
-            <el-option value="wildcard" label="通配符" />
-          </el-select>
-          <el-tooltip content="深度搜索：拉取当前前缀全部对象并匹配（上限 500 条）" placement="bottom">
-            <el-button size="small" type="primary" plain :icon="Search" :loading="searching" @click="deepSearch">搜索</el-button>
-          </el-tooltip>
-          <el-button v-if="searchResults" size="small" text @click="clearSearch">清除搜索</el-button>
-          <el-divider direction="vertical" />
-        <el-tooltip content="同名冲突策略：覆盖 / 跳过 / 自动重命名" placement="bottom">
-          <el-select v-model="policy" size="small" style="width: 110px">
-            <el-option value="overwrite" label="冲突:覆盖" />
-            <el-option value="skip" label="冲突:跳过" />
-            <el-option value="rename" label="冲突:重命名" />
-          </el-select>
+            class="view-toggle"
+            :class="{ 'view-toggle-active': viewMode === 'list' }"
+            @click="viewMode = 'list'"
+          >
+            <el-icon><List /></el-icon>
+          </el-button>
         </el-tooltip>
-        <el-tooltip content="列表 / 网格视图切换" placement="bottom">
-          <el-segmented v-model="viewMode" size="small" :options="[{ label: '列表', value: 'list' }, { label: '网格', value: 'grid' }]" />
-        </el-tooltip>
-        <el-tooltip content="刷新当前目录" placement="bottom">
-          <el-button size="small" :icon="Refresh" @click="refresh" />
+        <el-tooltip content="网格视图" placement="bottom">
+          <el-button
+            size="small"
+            class="view-toggle"
+            :class="{ 'view-toggle-active': viewMode === 'grid' }"
+            @click="viewMode = 'grid'"
+          >
+            <el-icon><Grid /></el-icon>
+          </el-button>
         </el-tooltip>
       </div>
 
+      <!-- 路径与检索条：冲突策略与深度搜索同属「参数」，与路径并列 -->
       <div class="crumb-bar">
-        <el-breadcrumb separator="/" style="font-size: 12px">
+        <el-breadcrumb separator="/" class="crumb">
           <el-breadcrumb-item>
             <a class="u-pointer" @click="enterDir('')">{{ selBucket ?? '未选择 Bucket' }}</a>
           </el-breadcrumb-item>
@@ -677,8 +792,37 @@ onMounted(() => void loadAccounts())
             <a class="u-pointer" @click="enterDir(prefix.split('/').filter(Boolean).slice(0, i + 1).join('/') + '/')">{{ s }}</a>
           </el-breadcrumb-item>
         </el-breadcrumb>
-        <div class="u-flex-1" />
         <span class="sub-text">{{ rows.length }} 项</span>
+        <div class="action-grow" />
+        <el-tooltip content="同名冲突策略：覆盖 / 跳过 / 自动重命名" placement="bottom">
+          <el-select v-model="policy" size="small" class="policy-select">
+            <el-option value="overwrite" label="冲突：覆盖" />
+            <el-option value="skip" label="冲突：跳过" />
+            <el-option value="rename" label="冲突：重命名" />
+          </el-select>
+        </el-tooltip>
+        <el-input
+          v-model="searchKeyword"
+          size="small"
+          placeholder="深度搜索关键字"
+          class="search-input"
+          clearable
+          @keyup.enter="deepSearch"
+        >
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <el-select v-model="searchMode" size="small" class="search-mode">
+          <el-option value="substring" label="子串匹配" />
+          <el-option value="wildcard" label="通配符" />
+        </el-select>
+        <el-tooltip content="深度搜索：拉取当前前缀全部对象并匹配（上限 500 条）" placement="bottom">
+          <el-button size="small" type="primary" plain :loading="searching" @click="deepSearch">搜索</el-button>
+        </el-tooltip>
+        <el-button v-if="searchResults" size="small" text @click="clearSearch">清除</el-button>
+        <span class="action-sep" />
+        <el-tooltip content="刷新当前目录" placement="bottom">
+          <el-button size="small" :icon="Refresh" @click="refresh" />
+        </el-tooltip>
       </div>
 
       <div style="flex: 1; min-height: 0; overflow: auto">
@@ -730,6 +874,25 @@ onMounted(() => void loadAccounts())
               </template>
             </template>
           </el-table-column>
+          <template #empty>
+            <div class="empty-state">
+              <div class="empty-ico">🗂</div>
+              <div>{{ selBucket ? '当前目录为空' : '请先在左侧选择一个 Bucket 空间' }}</div>
+              <div class="sub-text">
+                {{ selBucket ? '可把文件直接拖进窗口，或用上方「上传 / 上传文件夹」' : '账号树会列出该账号下的所有空间' }}
+              </div>
+              <el-button
+                v-if="selBucket"
+                type="primary"
+                size="small"
+                :icon="Upload"
+                style="margin-top: 10px"
+                @click="uploadFiles"
+              >
+                选择文件上传
+              </el-button>
+            </div>
+          </template>
         </el-table>
         <div v-else class="tile-grid">
           <div
@@ -745,7 +908,7 @@ onMounted(() => void loadAccounts())
           <div v-if="!rows.length" class="empty-state u-span-all">
             <div class="empty-ico">🗂</div>
             <div>当前目录为空</div>
-            <div class="sub-text">可拖拽文件到此处上传，或用工具栏「上传 / 传文件夹」</div>
+            <div class="sub-text">可拖拽文件到此处上传，或用上方「上传 / 上传文件夹」</div>
           </div>
         </div>
       </div>
@@ -756,6 +919,34 @@ onMounted(() => void loadAccounts())
 
     <!-- 右：属性 / 任务详情 -->
     <RightPanel />
+
+    <!-- 树节点右键上下文菜单：按真实操作链路直接给出该账号 / 空间的下一步动作 -->
+    <Transition name="panel-drop">
+      <div
+        v-if="ctx"
+        ref="ctxEl"
+        class="ctx-menu"
+        :style="{ left: ctx.x + 'px', top: ctx.y + 'px' }"
+        @click.stop
+      >
+        <div class="ctx-title">{{ ctx.label }}</div>
+        <template v-if="ctx.key.startsWith('bucket:')">
+          <button class="more-item" @click="ctxOpenBucket"><el-icon><View /></el-icon>浏览此空间</button>
+          <button class="more-item" @click="ctxUploadFiles"><el-icon><Upload /></el-icon>上传文件到此</button>
+          <button class="more-item" @click="ctxUploadFolder"><el-icon><FolderAdd /></el-icon>上传文件夹到此</button>
+          <button class="more-item" @click="ctxDownloadFolder"><el-icon><Download /></el-icon>下载整个目录</button>
+          <button class="more-item" @click="ctxMkdir"><el-icon><FolderAdd /></el-icon>新建虚拟目录</button>
+          <div class="more-group-title">空间运维</div>
+          <button class="more-item" @click="ctxMultipart"><el-icon><DeleteFilled /></el-icon>分片碎片管理</button>
+          <button class="more-item" @click="ctxStat"><el-icon><PieChart /></el-icon>Bucket 容量与统计</button>
+        </template>
+        <template v-else>
+          <button class="more-item" @click="ctxOpenBucket"><el-icon><Refresh /></el-icon>刷新空间列表</button>
+          <button class="more-item" @click="ctxEditAccount"><el-icon><Edit /></el-icon>编辑账号与凭据</button>
+          <button class="more-item danger" @click="ctxDeleteAccount"><el-icon><Delete /></el-icon>删除账号</button>
+        </template>
+      </div>
+    </Transition>
 
     <!-- 弹窗 -->
     <AccountModal v-model="accountOpen" :account="accountEditing" @saved="() => { void loadAccounts(); resetBuckets() }" />
@@ -785,4 +976,54 @@ onMounted(() => void loadAccounts())
 
 <style scoped>
 .sub-text { color: var(--c-text-sub); font-size: 11px; }
+
+/* 已选数量提示：勾选后出现，给出即时反馈 */
+.sel-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  margin-left: 4px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--c-primary);
+  background: color-mix(in srgb, var(--c-primary) 12%, transparent);
+  white-space: nowrap;
+}
+
+/* 控件宽度：scoped 选择器特异性高于 Element Plus 的单类规则 */
+.policy-select { width: 118px; }
+.search-input { width: 158px; }
+.search-mode { width: 88px; }
+.crumb { font-size: 12px; }
+.more-caret { margin-left: 2px; font-size: 12px; }
+
+/* 视图切换：图标态更紧凑，激活态用主色浅底表达 */
+.view-toggle { padding: 0 8px; }
+.view-toggle-active {
+  color: var(--c-primary);
+  background: var(--el-color-primary-light-9);
+  border-color: transparent;
+}
+
+/* 树节点右键菜单 */
+.ctx-menu {
+  position: fixed;
+  z-index: 3000;
+  min-width: 200px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--c-panel);
+  border: 1px solid var(--c-border);
+  box-shadow: var(--shadow-md);
+}
+.ctx-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--c-text-sub);
+  padding: 6px 10px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 </style>

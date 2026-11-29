@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { FolderOpened, Upload, Download, Cpu, Refresh, Monitor, Key } from '@element-plus/icons-vue'
+import { FolderOpened, Upload, Download, Cpu, Refresh, Monitor, Key, Setting } from '@element-plus/icons-vue'
 import { call, fmtSize, fmtTime } from '../api'
 import { DEFAULT_SETTINGS, type AppSettings, type RecycleEntry } from '@shared/types'
 
@@ -112,9 +112,19 @@ async function doTransfer(): Promise<void> {
 </script>
 
 <template>
-  <div style="padding: 14px; max-width: 720px; overflow: auto; height: 100%; box-sizing: border-box">
-    <div class="section-title">偏好设置</div>
-    <el-form ref="formRef" :model="form" :rules="rules" label-width="180px" size="small">
+  <div class="settings-page">
+    <div class="settings-scroll">
+      <div class="page-inner settings-inner">
+        <div class="page-head">
+          <div>
+            <div class="page-title"><el-icon><Setting /></el-icon>偏好设置</div>
+            <div class="page-desc">
+              传输并发与限速、同步与冲突策略、外观与网络、账号迁移。
+              修改后需点击底部「保存设置」才会生效。
+            </div>
+          </div>
+        </div>
+        <el-form ref="formRef" :model="form" :rules="rules" label-width="180px" size="small">
       <!-- 传输与并发 -->
       <div class="form-card">
         <div class="form-card-hd"><span class="ico"><el-icon><Cpu /></el-icon></span>传输与并发</div>
@@ -198,14 +208,8 @@ async function doTransfer(): Promise<void> {
       </span>
     </div>
 
-    <div style="display: flex; gap: 8px; align-items: center">
-      <el-button type="primary" @click="save">保存设置</el-button>
-      <el-button @click="resetWelcome">重置功能导览</el-button>
-      <span class="sub-text">下次启动将重新显示功能导览页</span>
-    </div>
-
     <!-- 账号迁移 -->
-    <div class="form-card" style="margin-top: 16px">
+    <div class="form-card" style="margin-top: 4px">
       <div class="form-card-hd"><span class="ico"><el-icon><Upload /></el-icon></span>账号迁移（换电脑 / 多设备）</div>
       <div class="form-card-body">
         <div style="display: flex; gap: 8px; align-items: center; padding-bottom: 12px; flex-wrap: wrap">
@@ -214,6 +218,17 @@ async function doTransfer(): Promise<void> {
           <span class="sub-text">导出包含凭据，使用你设置的口令 AES-256-GCM 加密；导入时输入同一口令即可在新设备还原。</span>
         </div>
       </div>
+    </div>
+      </div>
+    </div>
+
+    <!-- 常驻底部的保存条：内容区独立滚动，保存按钮始终可达且不遮挡表单 -->
+    <div class="settings-foot">
+      <el-button type="primary" @click="save">保存设置</el-button>
+      <el-button @click="resetWelcome">重置功能导览</el-button>
+      <span class="sub-text">下次启动将重新显示功能导览页</span>
+      <div class="u-flex-1" />
+      <span class="sub-text">改动未保存前不会写入本地配置</span>
     </div>
 
     <el-dialog
@@ -286,4 +301,33 @@ async function doTransfer(): Promise<void> {
 
 <style scoped>
 .sub-text { color: var(--c-text-sub); font-size: 11px; }
+
+/* 设置页：内容区独立滚动，底部是真正的固定条，不遮挡表单 */
+.settings-page {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.settings-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-5) var(--sp-6) var(--sp-6);
+}
+/* 表单限宽，避免标签列在大屏下被拉散；整体居中平衡左右留白 */
+.settings-inner { max-width: 780px; margin: 0 auto; }
+
+.settings-foot {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  padding: var(--sp-3) var(--sp-6);
+  border-top: 1px solid var(--c-border);
+  background: var(--c-panel);
+}
 </style>

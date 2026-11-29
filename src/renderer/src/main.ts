@@ -12,8 +12,8 @@ void call<typeof store.settings>('settings:get')
   .then((s) => {
     store.settings = s
     applyTheme(s.theme)
-    // 首次启动进入功能导览页，已读用户直接进入文件管理（需求：进入后第一个板块为功能介绍）
-    store.view = s.welcomeSeen ? 'files' : 'welcome'
+    // 首次启动进入功能导览页；已读用户默认落在「介绍与总览」，一眼看清账号与空间全貌
+    store.view = s.welcomeSeen ? 'overview' : 'welcome'
   })
   .catch(() => {})
 

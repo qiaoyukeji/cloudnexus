@@ -14,7 +14,7 @@ const features = [
 ]
 
 async function start(): Promise<void> {
-  await enterWorkspace('files')
+  await enterWorkspace('overview')
 }
 </script>
 
@@ -52,8 +52,8 @@ async function start(): Promise<void> {
       <el-divider class="u-my-18" />
 
       <div style="display: flex; align-items: center; gap: 10px">
-        <el-button type="primary" size="default" @click="start">开始使用</el-button>
-        <span class="sub-text">版本信息与开源地址见「关于」（顶栏右侧）</span>
+        <el-button type="primary" size="default" @click="start">进入总览</el-button>
+        <span class="sub-text">版本信息与开源地址见左侧导航栏底部的「关于」</span>
         <div class="u-flex-1" />
         <a class="ext-link" @click="openExternal(REPO_URL)">项目主页 ↗</a>
       </div>

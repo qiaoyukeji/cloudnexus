@@ -2,7 +2,7 @@
 import { reactive } from 'vue'
 import { DEFAULT_SETTINGS, type AppSettings, type ObjectMeta, type TransferTask } from '@shared/types'
 
-export type ViewKey = 'welcome' | 'files' | 'sync' | 'settings'
+export type ViewKey = 'welcome' | 'overview' | 'files' | 'sync' | 'settings'
 
 export const APP_NAME = '云枢'
 export const APP_NAME_EN = 'CloudNexus'
@@ -11,7 +11,7 @@ export const REPO_URL = 'https://gitee.com/qiaoyukeji/cloudnexus'
 export const GITEE_URL = 'https://gitee.com/qiaoyukeji/cloudnexus'
 
 export const store = reactive({
-  view: 'files' as ViewKey,
+  view: 'overview' as ViewKey,
   theme: 'light' as AppSettings['theme'],
   settings: { ...DEFAULT_SETTINGS } as AppSettings,
   /** 文件表格当前选中对象（右侧属性面板） */
@@ -21,6 +21,10 @@ export const store = reactive({
   taskPanelCollapsed: false,
   /** 左侧树栏折叠状态 */
   treeCollapsed: false,
+  /** 右侧详情栏折叠状态（未选中对象时可收起，把宽度让给列表） */
+  rightPanelCollapsed: false,
+  /** 左侧导航栏展开状态（收起 = 仅图标，展开 = 图标 + 文字 + 分组） */
+  navExpanded: false,
   /** 状态栏：当前打开的账号与 Bucket */
   currentAccount: '',
   currentBucket: '',

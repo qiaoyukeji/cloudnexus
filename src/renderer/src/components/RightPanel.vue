@@ -2,7 +2,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { CopyDocument as CopyIcon, Link as LinkIcon } from '@element-plus/icons-vue'
+import {
+  CopyDocument as CopyIcon, Link as LinkIcon, ArrowRight as ExpandIcon, ArrowLeft as CollapseIcon
+} from '@element-plus/icons-vue'
 import { call, fmtSize, fmtTime } from '../api'
 import { store } from '../store'
 
@@ -10,6 +12,11 @@ const task = computed(() => store.selectedTask)
 const obj = computed(() => store.selectedObject)
 const fullUrl = ref('')
 const domainInput = ref('')
+/** 详情栏折叠时只留一条窄边，把横向空间让给中间列表 */
+const collapsed = computed({
+  get: () => store.rightPanelCollapsed,
+  set: (v: boolean) => (store.rightPanelCollapsed = v)
+})
 
 watch(
   () => store.selectedObject?.key,
@@ -93,9 +100,21 @@ async function copy(text: string): Promise<void> {
 </script>
 
 <template>
-  <div class="col-right">
-    <div class="panel-title">详情</div>
+  <div class="col-right" :class="{ collapsed }">
+    <div class="panel-title">
+      <span v-if="!collapsed">详情</span>
+      <el-tooltip :content="collapsed ? '展开详情栏' : '收起详情栏'" placement="left" :hide-after="0">
+        <el-button
+          size="small"
+          text
+          :icon="collapsed ? ExpandIcon : CollapseIcon"
+          :aria-label="collapsed ? '展开详情栏' : '收起详情栏'"
+          @click="collapsed = !collapsed"
+        />
+      </el-tooltip>
+    </div>
 
+    <div v-if="!collapsed" class="right-body">
     <template v-if="task">
       <el-descriptions :column="1" size="small" border>
         <el-descriptions-item label="类型">{{ task.kind === 'upload' ? '上传' : '下载' }}任务</el-descriptions-item>
@@ -180,6 +199,7 @@ async function copy(text: string): Promise<void> {
 
     <div v-else class="sub-text" style="padding: 8px 4px">
       在中间表格点击行查看对象属性；在底部任务面板点击行查看任务详情（含完整失败原因）。
+    </div>
     </div>
   </div>
 </template>
