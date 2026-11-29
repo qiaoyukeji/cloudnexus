@@ -19,7 +19,7 @@ import PreviewModal from '../components/PreviewModal.vue'
 import LinkModals from '../components/LinkModals.vue'
 import RightPanel from '../components/RightPanel.vue'
 
-interface Row { key: string; name: string; isDir: boolean; size?: number; mtime?: string; storageClass?: string; hash?: string }
+interface Row { key: string; name: string; isDir: boolean; size?: number; mtime?: string; storageClass?: string }
 
 const accounts = ref<AccountView[]>([])
 const buckets = reactive<Record<string, BucketInfo[]>>({})
@@ -144,8 +144,7 @@ const rows = computed<Row[]>(() => {
       isDir: false,
       size: m.size,
       mtime: m.lastModified,
-      storageClass: m.storageClass,
-      hash: m.contentHash ?? m.etag
+      storageClass: m.storageClass
     }))
   }
   return [
@@ -158,8 +157,7 @@ const rows = computed<Row[]>(() => {
       isDir: false,
       size: m.size,
       mtime: m.lastModified,
-      storageClass: m.storageClass,
-      hash: m.contentHash ?? m.etag
+      storageClass: m.storageClass
     }))
   ]
 })
@@ -413,6 +411,8 @@ function selectRow(row: Row): void {
         urlTemplate: accounts.value.find((a) => a.id === selAccountId.value)?.urlTemplate
       }
     : null
+  // 选中对象即展开详情栏：默认收起以把横向空间让给列表，需要看属性时再拉开
+  if (meta) store.rightPanelCollapsed = false
 }
 
 // ---------- 三期：深度搜索 / 批量复制移动 / 导出清单 ----------
@@ -837,26 +837,23 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
           @selection-change="onSelectionChange"
           @row-click="selectRow"
         >
-          <el-table-column type="selection" width="34" :selectable="(r: Row) => !r.isDir" />
-          <el-table-column label="名称" min-width="280">
-            <template #default="{ row }">
-              <a v-if="row.isDir" class="u-pointer" @click.stop="enterDir(row.key.slice(4))">{{ row.name }}</a>
-              <span v-else>{{ row.name }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="大小" width="96">
-            <template #default="{ row }">{{ row.isDir ? '-' : fmtSize(row.size) }}</template>
-          </el-table-column>
-          <el-table-column label="修改时间" width="160">
-            <template #default="{ row }">{{ row.mtime ? fmtTime(row.mtime) : '-' }}</template>
-          </el-table-column>
-          <el-table-column label="存储类型" width="100">
-            <template #default="{ row }">{{ row.storageClass ?? '-' }}</template>
-          </el-table-column>
-          <el-table-column label="校验值" width="150" show-overflow-tooltip>
-            <template #default="{ row }"><span class="sub-text">{{ row.hash ?? '-' }}</span></template>
-          </el-table-column>
-          <el-table-column label="操作" width="150" align="center">
+        <el-table-column type="selection" width="34" fixed="left" :selectable="(r: Row) => !r.isDir" />
+        <el-table-column label="名称" min-width="220" fixed="left" show-overflow-tooltip>
+          <template #default="{ row }">
+            <a v-if="row.isDir" class="u-pointer" @click.stop="enterDir(row.key.slice(4))">{{ row.name }}</a>
+            <span v-else>{{ row.name }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="大小" width="88">
+          <template #default="{ row }">{{ row.isDir ? '-' : fmtSize(row.size) }}</template>
+        </el-table-column>
+        <el-table-column label="修改时间" width="140">
+          <template #default="{ row }">{{ row.mtime ? fmtTime(row.mtime) : '-' }}</template>
+        </el-table-column>
+        <el-table-column label="存储类型" width="88">
+          <template #default="{ row }">{{ row.storageClass ?? '-' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="124" align="center" fixed="right">
             <template #default="{ row }">
               <template v-if="!row.isDir">
                 <el-tooltip content="预览（图片/文本）" placement="top">

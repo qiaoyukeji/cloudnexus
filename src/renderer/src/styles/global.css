@@ -285,7 +285,7 @@ body {
 }
 .col-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--c-panel); }
 .col-right {
-  width: 280px; flex-shrink: 0;
+  width: 240px; flex-shrink: 0;
   border-left: 1px solid var(--c-border);
   background: var(--c-panel);
   overflow: auto; padding: 10px;
@@ -294,6 +294,12 @@ body {
 /* 详情栏收起态：只留一条窄边，把横向空间还给中间列表 */
 .col-right.collapsed { width: 36px; padding: 6px 4px; overflow: hidden; }
 .col-right.collapsed .panel-title { justify-content: center; padding: 4px 0; }
+
+/* 详情栏窄栏内的属性表：标签列定宽不换行，内容列自适应并允许长文本折行 */
+.col-right .el-descriptions__table { table-layout: fixed; width: 100%; }
+.col-right .el-descriptions__label { width: 76px; white-space: nowrap; }
+.col-right .el-descriptions__content { word-break: break-all; }
+.col-right .el-descriptions__content .el-input { width: 100%; }
 
 .panel-title {
   font-size: 12px; font-weight: 600; color: var(--c-text);

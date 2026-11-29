@@ -116,9 +116,9 @@ async function copy(text: string): Promise<void> {
 
     <div v-if="!collapsed" class="right-body">
     <template v-if="task">
-      <el-descriptions :column="1" size="small" border>
+      <el-descriptions :column="1" size="small" border label-width="76px">
         <el-descriptions-item label="类型">{{ task.kind === 'upload' ? '上传' : '下载' }}任务</el-descriptions-item>
-        <el-descriptions-item label="对象 key">
+        <el-descriptions-item label="Key">
           <span class="u-break">{{ task.key }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="本地路径">
@@ -144,8 +144,8 @@ async function copy(text: string): Promise<void> {
     </template>
 
     <template v-else-if="obj">
-      <el-descriptions :column="1" size="small" border>
-        <el-descriptions-item label="对象 key">
+      <el-descriptions :column="1" size="small" border label-width="76px">
+        <el-descriptions-item label="Key">
           <span class="u-break">{{ obj.key }}</span>
           <el-button size="small" text :icon="CopyIcon" title="复制 key" @click="copy(obj.key)" />
         </el-descriptions-item>
@@ -162,7 +162,7 @@ async function copy(text: string): Promise<void> {
         <el-descriptions-item label="恢复状态">
           {{ obj.restoreState === 'Restoring' ? '恢复中' : obj.restoreState === 'Restored' ? '已恢复' : '未归档/未发起' }}
         </el-descriptions-item>
-        <el-descriptions-item label="完整外链">
+        <el-descriptions-item label="外链">
           <div style="display: flex; flex-direction: column; gap: 6px">
             <el-input
               v-model="domainInput"

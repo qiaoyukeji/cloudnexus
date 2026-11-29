@@ -22,7 +22,7 @@ export const store = reactive({
   /** 左侧树栏折叠状态 */
   treeCollapsed: false,
   /** 右侧详情栏折叠状态（未选中对象时可收起，把宽度让给列表） */
-  rightPanelCollapsed: false,
+  rightPanelCollapsed: true,
   /** 左侧导航栏展开状态（收起 = 仅图标，展开 = 图标 + 文字 + 分组） */
   navExpanded: false,
   /** 状态栏：当前打开的账号与 Bucket */
