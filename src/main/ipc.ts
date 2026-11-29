@@ -3,6 +3,12 @@ import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
 import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'fs'
 import { isAbsolute, join, relative, resolve } from 'path'
 import type { IpcResult, ObjectMeta, RecycleEntry } from '@shared/types'
+import {
+  PREVIEW_IMAGE_MAX_BYTES,
+  PREVIEW_TEXT_MAX_BYTES,
+  PREVIEW_TEXT_READ_BYTES,
+  previewKindByExt
+} from '@shared/types'
 import { isAllowedChannel } from '@shared/ipcChannels'
 import { assertSafeExternalUrl } from '@shared/urlPolicy'
 import { createDriver, getDriver, invalidateDriver } from './core/drivers/registry'
@@ -215,15 +221,23 @@ export function registerIpc(ctx: IpcContext): void {
     }
     // MIME 兜底：厂商未返回 Content-Type 时按扩展名推断（又拍云 S3 HEAD 常缺失）
     const mime = meta.mimeType && meta.mimeType !== 'application/octet-stream' ? meta.mimeType : (mimeFromExt(p.key) ?? meta.mimeType ?? '')
-    const TEXT_EXT =
-      /\.(txt|md|markdown|log|json|xml|yml|yaml|csv|ini|conf|config|ts|tsx|js|jsx|py|java|cs|go|rs|c|cpp|h|hpp|html|htm|css|sql|sh|bat|ps1|gitignore|properties|toml)$/i
-    if (mime.startsWith('image/') && meta.size <= 10 * 1024 * 1024) {
+    // 扩展名判定优先：厂商返回的 Content-Type 可能不准（如 octet-stream），
+    // 但扩展名是用户上传时自己命名的，可靠性更高
+    const byExt = previewKindByExt(p.key)
+    const isImage = byExt === 'image' || (byExt === null && mime.startsWith('image/'))
+    const isText = byExt === 'text' || (byExt === null && mime.startsWith('text/'))
+    const size = meta.size ?? 0
+    if (isImage && size <= PREVIEW_IMAGE_MAX_BYTES) {
       const stream = await driver.getObjectStream(p.bucket, p.key)
       const buf = await streamToBuffer(stream)
-      return { ...base, kind: 'image' as const, dataUrl: `data:${mime};base64,${buf.toString('base64')}` }
+      const realMime = byExt === 'image' ? (mimeFromExt(p.key) ?? mime) : mime
+      return { ...base, kind: 'image' as const, dataUrl: `data:${realMime};base64,${buf.toString('base64')}` }
     }
-    if ((mime.startsWith('text/') || TEXT_EXT.test(p.key) || mime === '' && meta.size <= 1024 * 1024) && meta.size <= 20 * 1024 * 1024) {
-      const stream = await driver.getObjectStream(p.bucket, p.key, { rangeStart: 0, rangeEnd: 65535 })
+    if (isText && size <= PREVIEW_TEXT_MAX_BYTES) {
+      const stream = await driver.getObjectStream(p.bucket, p.key, {
+        rangeStart: 0,
+        rangeEnd: PREVIEW_TEXT_READ_BYTES - 1
+      })
       const buf = await streamToBuffer(stream)
       let text = ''
       let encoding = 'utf-8'
@@ -238,7 +252,7 @@ export function registerIpc(ctx: IpcContext): void {
           text = buf.toString('latin1')
         }
       }
-      return { ...base, kind: 'text' as const, text, encoding, truncated: meta.size > 65536 }
+      return { ...base, kind: 'text' as const, text, encoding, truncated: size > PREVIEW_TEXT_READ_BYTES }
     }
     return base
   })

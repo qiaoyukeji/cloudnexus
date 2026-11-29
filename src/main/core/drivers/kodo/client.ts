@@ -8,6 +8,7 @@ import { dirname } from 'path'
 import { Readable } from 'stream'
 import { counterStream, withTimeout } from '../util'
 import { urlsafeBase64 } from './qetag'
+import { buildSignedDownloadUrl, isSourceDomain, SRC_DOMAIN_MAX_TTL } from './downloadSign'
 import { putTimeToSeconds } from './time'
 import type { Throttle } from '@shared/types'
 
@@ -67,17 +68,20 @@ export class QiniuClient {
   }
 
   /** 区域自动探测（需求 10.3：/v4/query），供上传 Zone 与下载 io 域名 */
-  async ensureRegion(bucket: string): Promise<{ up: string; io: string }> {
+  async ensureRegion(bucket: string): Promise<{ up: string; io: string; ioSrc?: string }> {
     const cached = this.regions.get(bucket)
     if (cached) return cached
     const url = `${QUERY_URL}?ak=${encodeURIComponent(this.ak)}&bucket=${encodeURIComponent(bucket)}`
     const res = (await (await fetch(url)).json()) as {
-      hosts?: Array<{ up?: { domains?: string[] }; io?: { domains?: string[] } }>
+      hosts?: Array<{ up?: { domains?: string[] }; io?: { domains?: string[] }; io_src?: { domains?: string[] } }>
     }
     const host = res.hosts?.[0]
     const region = {
       up: host?.up?.domains?.[0] ?? 'up-z0.qiniup.com',
-      io: host?.io?.domains?.[0] ?? 'iovip-z0.qiniuio.com'
+      io: host?.io?.domains?.[0] ?? 'iovip-z0.qiniuio.com',
+      // io_src 是空间的源站域名（形如 <bucket>.kodo-cn-east-1.qiniucs.com），
+      // 绑定域名证书过期时它是唯一可靠的下载入口
+      ioSrc: host?.io_src?.domains?.[0]
     }
     this.regions.set(bucket, region)
     return region
@@ -144,7 +148,13 @@ export class QiniuClient {
   }
 
   async head(bucket: string, key: string): Promise<{ size: number; dateSec: number; mimeType?: string; hash?: string; md5?: string; type: number; restoreStatus?: number }> {
-    const { body } = await sdkCall<StatResult>((done) => this.bm.stat(bucket, key, done))
+    const { body, status } = await sdkCall<StatResult>((done) => this.bm.stat(bucket, key, done))
+    // 七牛对「对象不存在」返回 612，且 SDK 走 resolve 分支（错误信息塞在 body.error 里）。
+    // 若不拦截，下游会把 fsize/mimeType 读成 undefined → 预览静默退化为「不支持预览」。
+    if (status >= 400 || (body && typeof body === 'object' && 'error' in body)) {
+      const msg = (body as { error?: string } | undefined)?.error ?? `HTTP ${status}`
+      throw new Error(`七牛查询对象信息失败: ${msg}`)
+    }
     const st = body as unknown as {
       fsize: number
       hash?: string
@@ -291,9 +301,11 @@ export class QiniuClient {
   /**
    * 解析可用的下载域名（审计 P1-17）。
    *
-   * 回退链：空间绑定域名 → 七牛源站(io)域名 → 上传(up)域名。
-   * 绑定域名缺失时，源站域名同样支持私有空间鉴权（io 域名 + token），
+   * 回退链：空间绑定域名 → 空间源站域名(io_src) → 七牛 io 域名。
+   * 绑定域名缺失时，源站域名同样支持私有空间鉴权（+ token），
    * 因此「未绑定域名就完全无法下载」的问题得以缓解。
+   *
+   * 注意：up 域名是上传端点，不支持 GET 下载，故不纳入下载回退链。
    */
   private async resolveDownloadDomains(bucket: string): Promise<string[]> {
     const out: string[] = []
@@ -302,9 +314,9 @@ export class QiniuClient {
     }
     for (const d of await this.listBucketDomains(bucket)) push(d)
     try {
-      const { up, io } = await this.ensureRegion(bucket)
+      const { io, ioSrc } = await this.ensureRegion(bucket)
+      push(ioSrc)
       push(io)
-      push(up)
     } catch {
       /* 区域探测失败时仅用绑定域名 */
     }
@@ -345,18 +357,41 @@ export class QiniuClient {
     ttlMax: number,
     sizeBytes?: number
   ): Promise<string> {
-    const domains = await this.resolveDownloadDomains(bucket)
-    if (!domains.length) {
+    const urls = await this.downloadUrlChain(bucket, key, ttlSeconds, ttlMax, sizeBytes)
+    if (!urls.length) {
       throw new Error('该空间没有可用的下载域名：请检查七牛控制台的空间绑定，或确认网络可达七牛源站域名')
     }
-    const escKey = key.split('/').map((s) => encodeURIComponent(s)).join('/')
-    const path = `/${escKey}`
-    const ttl = this.adaptiveTtl(sizeBytes ?? 0, ttlSeconds, ttlMax)
-    const deadline = Math.floor(Date.now() / 1000) + ttl
-    // 私有下载凭证为七牛协议强制算法（HMAC-SHA1），复用官方 SDK 内置原语计算
-    const signStr = `${path}?e=${deadline}`
-    const sign = urlsafeBase64(qiniu.util.hmacSha1(signStr, this.sk))
-    return `https://${domains[0]}${path}?e=${deadline}&token=${this.ak}:${sign}`
+    return urls[0]
+  }
+
+  /**
+   * 生成按优先级排列的候选下载链接（绑定域名 → 源站域名 → io → up）。
+   *
+   * 两个关键约束（均为实测踩坑）：
+   * 1. 签名串必须是**完整下载 URL**（协议 + 域名 + 路径 + ?e=），签 path 会 401；
+   * 2. 源站域名（*.qiniucs.com）对 `e` 的未来偏移有上限，超过约 5 分钟会返回
+   *    403 RequestExpiresTooSkewed，因此源站域名单独使用较短有效期。
+   *
+   * 绑定域名的 TLS 证书可能过期或配置错误（实测遇到 decode.ac.cn / gitnote.cn 证书过期），
+   * 此时必须能自动回退到下一个候选域名，否则预览/下载会整体失败。
+   */
+  private async downloadUrlChain(
+    bucket: string,
+    key: string,
+    ttlSeconds: number,
+    ttlMax: number,
+    sizeBytes?: number
+  ): Promise<string[]> {
+    const domains = await this.resolveDownloadDomains(bucket)
+    const out: string[] = []
+    for (const d of domains) {
+      const ttl = isSourceDomain(d)
+        ? Math.min(SRC_DOMAIN_MAX_TTL, ttlSeconds)
+        : this.adaptiveTtl(sizeBytes ?? 0, ttlSeconds, ttlMax)
+      const deadline = Math.floor(Date.now() / 1000) + ttl
+      out.push(buildSignedDownloadUrl({ ak: this.ak, sk: this.sk, host: d, key, deadline }))
+    }
+    return out
   }
 
   async getObjectStream(
@@ -372,26 +407,54 @@ export class QiniuClient {
     } catch {
       /* 忽略：签名仍可用，只是有效期按最小值算 */
     }
-    const base = await this.downloadUrl(bucket, key, 3600, 30 * 86400, size)
+    const urls = await this.downloadUrlChain(bucket, key, 3600, 30 * 86400, size)
+    if (!urls.length) {
+      throw new Error('该空间没有可用的下载域名：请检查七牛控制台的空间绑定，或确认网络可达七牛源站域名')
+    }
     const headers: Record<string, string> = {}
     if (opts?.rangeStart !== undefined) {
       headers.Range = `bytes=${opts.rangeStart}-${opts.rangeEnd ?? ''}`
     }
-    const res = await fetch(base, { headers, signal: opts?.signal })
-    if (!res.ok || !res.body) {
-      const bodyText = await res.text().catch(() => '')
-      throw new Error(`七牛下载失败: HTTP ${res.status} ${bodyText.slice(0, 160)}`)
+    // 绑定域名的证书可能过期（实测 decode.ac.cn / gitnote.cn 证书已过期），
+    // 网络层失败时自动回退到下一个候选域名（源站域名 → io 域名）
+    let lastErr: unknown = null
+    let certExpired = false
+    for (const base of urls) {
+      let res: Response
+      try {
+        res = await fetch(base, { headers, signal: opts?.signal })
+      } catch (e) {
+        lastErr = e
+        const cause = (e as { cause?: { code?: string; message?: string } }).cause
+        const msg = `${(cause?.code ?? '')} ${(cause?.message ?? (e as Error).message ?? '')}`.toLowerCase()
+        if (msg.includes('cert') || msg.includes('ssl') || msg.includes('tls')) certExpired = true
+        continue
+      }
+      if (!res.ok || !res.body) {
+        const bodyText = await res.text().catch(() => '')
+        lastErr = new Error(`七牛下载失败: HTTP ${res.status} ${bodyText.slice(0, 160)}`)
+        continue
+      }
+      const total = Number(res.headers.get('content-length') ?? 0)
+      const node = Readable.fromWeb(res.body as never)
+      if (opts?.onProgress) {
+        const cb = opts.onProgress
+        let count = 0
+        node.on('data', (c: Buffer) => {
+          count += c.length
+          cb(count, total)
+        })
+      }
+      return node
     }
-    const total = Number(res.headers.get('content-length') ?? 0)
-    const node = Readable.fromWeb(res.body as never)
-    if (opts?.onProgress) {
-      const cb = opts.onProgress
-      let count = 0
-      node.on('data', (c: Buffer) => {
-        count += c.length
-        cb(count, total)
-      })
+    if (certExpired) {
+      throw new Error(
+        '七牛下载失败：空间绑定域名的 HTTPS 证书已过期或无效。请在七牛控制台为该空间更换绑定域名 / 续期 SSL 证书后重试。' +
+          `（技术细节：${lastErr instanceof Error ? lastErr.message : String(lastErr)}）`
+      )
     }
-    return node
+    throw new Error(
+      `七牛下载失败（已尝试 ${urls.length} 个域名）：${lastErr instanceof Error ? lastErr.message : String(lastErr)}`
+    )
   }
 }

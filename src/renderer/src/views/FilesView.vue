@@ -44,6 +44,11 @@ function onSelectionChange(rows: Row[]): void {
 function clearSelection(): void {
   tableRef.value?.clearSelection()
   selection.value = []
+  // 同时清掉详情栏的选中对象：切换 Bucket / 目录后，
+  // 详情栏若仍显示上一个空间的对象会造成误导（Key / Bucket 与列表对不上）
+  store.selectedObject = null
+  store.selectedTask = null
+  store.rightPanelCollapsed = true
 }
 const policy = ref<ConflictPolicy>(DEFAULT_SETTINGS.conflictPolicy)
 const viewMode = ref<'list' | 'grid'>('list')
@@ -853,10 +858,10 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
         <el-table-column label="存储类型" width="88">
           <template #default="{ row }">{{ row.storageClass ?? '-' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="124" align="center" fixed="right">
+        <el-table-column label="操作" width="140" align="center" fixed="right">
             <template #default="{ row }">
-              <template v-if="!row.isDir">
-                <el-tooltip content="预览（图片/文本）" placement="top">
+              <div v-if="!row.isDir" class="op-cell">
+                <el-tooltip content="预览（图片 / 文本）" placement="top">
                   <el-button size="small" text :icon="View" @click.stop="openPreview(row.key)" />
                 </el-tooltip>
                 <el-tooltip content="生成临时外链（1 小时）" placement="top">
@@ -868,7 +873,7 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
                 <el-tooltip v-if="row.storageClass === 'Archive' || row.storageClass === 'DeepArchive'" content="归档恢复（异步取回）" placement="top">
                   <el-button size="small" text :icon="Lightning" @click.stop="restoreArchive(row.key)" />
                 </el-tooltip>
-              </template>
+              </div>
             </template>
           </el-table-column>
           <template #empty>
@@ -1001,6 +1006,21 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
   color: var(--c-primary);
   background: var(--el-color-primary-light-9);
   border-color: transparent;
+}
+
+/* 操作列：图标按钮统一单行水平居中
+   Element Plus 的 .el-button + .el-button 默认带 12px 左外边距，
+   4 个按钮累计宽度会超出列宽导致换行 —— 这里用 flex + gap 接管间距。 */
+.op-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+.op-cell :deep(.el-button) {
+  margin-left: 0;
+  padding: 5px 7px;
 }
 
 /* 树节点右键菜单 */

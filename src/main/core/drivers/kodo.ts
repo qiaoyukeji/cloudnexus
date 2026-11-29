@@ -87,18 +87,21 @@ export class KodoDriver implements IStorageDriver {
 
   async listObjects(bucket: string, opts: ListOptions): Promise<ObjectPage> {
     const recursive = !opts.delimiter
-    const res = await this.client.listDir(bucket, opts.prefix ?? '', opts.continuationToken, opts.maxKeys ?? 500, recursive ? undefined : '/')
+    // prefix 可能为 undefined（IPC 层用 `p.prefix || undefined` 归一化），
+    // 直接参与字符串拼接会产出 "undefinedxxx" 形式的脏 key —— 必须先归一为空串
+    const prefix = opts.prefix ?? ''
+    const res = await this.client.listDir(bucket, prefix, opts.continuationToken, opts.maxKeys ?? 500, recursive ? undefined : '/')
     const items: ObjectMeta[] = res.files
       .filter((f) => !f.isFolder)
       .map((f) => ({
-        key: opts.prefix + f.name,
+        key: prefix + f.name,
         size: f.size,
         // 七牛 putTime 为 100 纳秒时间戳（需求 10.3），client 已换算为秒
         lastModified: f.mtimeSec ? new Date(f.mtimeSec * 1000).toISOString() : '',
         storageClass: mapType(f.type ?? 0),
         mimeType: f.mimeType
       }))
-    const prefixes = res.files.filter((f) => f.isFolder).map((f) => opts.prefix + f.name)
+    const prefixes = res.files.filter((f) => f.isFolder).map((f) => prefix + f.name)
     return { items, prefixes, nextToken: res.iter }
   }
 
