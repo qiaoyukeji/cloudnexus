@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { CaretRight, Document, Edit, Delete, Plus, RefreshRight, Sort, Select, Timer, Lock } from '@element-plus/icons-vue'
+import { CaretRight, Document, Edit, Delete, Plus, Refresh, RefreshRight, Sort, Select, Timer, Lock } from '@element-plus/icons-vue'
 import { call, fmtSize, fmtTime, subscribe } from '../api'
 import { VENDOR_LABELS, type AccountView, type BucketInfo, type SyncDiffEntry, type SyncMode, type SyncRunLogEntry, type SyncTaskView } from '@shared/types'
 
@@ -186,45 +186,53 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div style="padding: 12px; overflow: auto; height: 100%; box-sizing: border-box">
-    <!-- 概览统计 -->
-    <div class="stat-grid" style="margin-bottom: 12px">
-      <div class="stat-card">
-        <div class="stat-ico"><el-icon :size="16"><Refresh /></el-icon></div>
-        <div class="stat-body">
-          <div class="stat-val">{{ taskStats.total }}</div>
-          <div class="stat-lbl">同步任务总数</div>
+  <div class="page">
+    <div class="page-inner">
+      <!-- 页头：说明 + 主操作 -->
+      <div class="page-head">
+        <div>
+          <div class="page-title"><el-icon><Refresh /></el-icon>同步任务</div>
+          <div class="page-desc">
+            让本地目录与云端空间自动保持一致。首次运行只建立快照基准，不会删除任何文件；
+            支持手动、定时周期（错过周期启动后补跑）与文件监听（防抖 + 事件风暴降级）三种触发方式。
+          </div>
         </div>
+        <el-button type="primary" :icon="Plus" @click="openDialog()">新建同步任务</el-button>
       </div>
-      <div class="stat-card">
-        <div class="stat-ico ok"><el-icon :size="16"><Select /></el-icon></div>
-        <div class="stat-body">
-          <div class="stat-val">{{ taskStats.enabled }}</div>
-          <div class="stat-lbl">已启用</div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-ico"><el-icon :size="16"><Timer /></el-icon></div>
-        <div class="stat-body">
-          <div class="stat-val">{{ taskStats.scheduled }}</div>
-          <div class="stat-lbl">定时任务</div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-ico" :class="taskStats.locked ? 'danger' : ''"><el-icon :size="16"><Lock /></el-icon></div>
-        <div class="stat-body">
-          <div class="stat-val">{{ taskStats.locked }}</div>
-          <div class="stat-lbl">已锁定（需校对）</div>
-        </div>
-      </div>
-    </div>
 
-    <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 10px">
-      <el-button size="small" type="primary" :icon="Plus" @click="openDialog()">新建同步任务</el-button>
-      <span class="sub-text">首次运行建立快照基准（不删除任何文件）；支持手动 / 定时 / 文件监听三种触发方式。</span>
-    </div>
+      <!-- 紧凑指标条 -->
+      <div class="metric-strip" style="margin-bottom: var(--sp-4)">
+        <div class="metric">
+          <div class="metric-ico"><el-icon :size="14"><Refresh /></el-icon></div>
+          <div class="metric-body">
+            <div class="metric-val">{{ taskStats.total }}</div>
+            <div class="metric-lbl">同步任务总数</div>
+          </div>
+        </div>
+        <div class="metric">
+          <div class="metric-ico ok"><el-icon :size="14"><Select /></el-icon></div>
+          <div class="metric-body">
+            <div class="metric-val">{{ taskStats.enabled }}</div>
+            <div class="metric-lbl">已启用</div>
+          </div>
+        </div>
+        <div class="metric">
+          <div class="metric-ico"><el-icon :size="14"><Timer /></el-icon></div>
+          <div class="metric-body">
+            <div class="metric-val">{{ taskStats.scheduled }}</div>
+            <div class="metric-lbl">定时任务</div>
+          </div>
+        </div>
+        <div class="metric">
+          <div class="metric-ico" :class="taskStats.locked ? 'danger' : ''"><el-icon :size="14"><Lock /></el-icon></div>
+          <div class="metric-body">
+            <div class="metric-val">{{ taskStats.locked }}</div>
+            <div class="metric-lbl">已锁定（需校对）</div>
+          </div>
+        </div>
+      </div>
 
-    <!-- 任务卡片 -->
+      <!-- 任务卡片 -->
     <div class="task-cards">
       <div v-for="row in tasks" :key="row.id" class="task-card" :class="{ locked: row.locked }">
         <div class="task-card-hd">
@@ -263,10 +271,50 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div v-if="!tasks.length" class="empty-state u-span-all">
+      <div v-if="!tasks.length" class="sync-empty u-span-all">
         <div class="empty-ico">🔄</div>
-        <div>还没有同步任务</div>
-        <div class="sub-text">新建任务后，本地目录与云端空间将自动保持一致</div>
+        <div class="sync-empty-body">
+          <div class="sync-empty-title">还没有同步任务</div>
+          <div class="sub-text">新建任务后，本地目录与云端空间将自动保持一致</div>
+        </div>
+        <el-button type="primary" size="small" :icon="Plus" @click="openDialog()">
+          新建同步任务
+        </el-button>
+      </div>
+      </div>
+
+      <!-- 空任务时的机制说明：填补下方留白，同时说明同步引擎的关键行为 -->
+      <div v-if="!tasks.length" class="guide-grid">
+        <div class="card guide-card">
+          <div class="card-hd"><span class="card-title">三种触发方式</span></div>
+          <div class="card-body">
+            <ul class="guide-list">
+              <li><b>手动</b>：随时点「运行」立即同步，或先「预览」查看变更计划再执行。</li>
+              <li><b>定时</b>：按分钟数周期自动执行；错过周期会在下次启动后补跑一次。</li>
+              <li><b>监听</b>：本地目录变更经防抖与事件风暴降级后自动触发。</li>
+            </ul>
+          </div>
+        </div>
+        <div class="card guide-card">
+          <div class="card-hd"><span class="card-title">冲突如何裁决</span></div>
+          <div class="card-body">
+            <ul class="guide-list">
+              <li>首次运行只建立<b>快照基准</b>，不会删除任何文件。</li>
+              <li>之后每次运行做<b>三方对比</b>（本地 / 云端 / 上次快照）判定新增、修改、删除。</li>
+              <li>冲突按全局或任务级策略裁决，默认保留较新版本、败方存为副本。</li>
+            </ul>
+          </div>
+        </div>
+        <div class="card guide-card">
+          <div class="card-hd"><span class="card-title">删除有多安全</span></div>
+          <div class="card-body">
+            <ul class="guide-list">
+              <li>删除走<b>软删除回收站</b>，可在「偏好设置」里调整保留天数后恢复。</li>
+              <li><b>镜像删除</b>与<b>双向删除传播</b>属高危开关，运行前会二次强确认。</li>
+              <li>快照异常时任务会被<b>锁定</b>，执行「校对」即可重建基准并解锁。</li>
+            </ul>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -378,4 +426,19 @@ onMounted(async () => {
 
 <style scoped>
 .sub-text { color: var(--c-text-sub); font-size: 11px; }
+
+/* 空状态改为紧凑横排，把纵向空间让给下方的机制说明 */
+.sync-empty {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  box-sizing: border-box;
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px dashed var(--c-border-strong);
+  border-radius: 12px;
+  background: var(--c-panel-sub);
+}
+.sync-empty .empty-ico { font-size: 26px; opacity: 0.55; flex-shrink: 0; }
+.sync-empty-body { flex: 1; min-width: 0; }
+.sync-empty-title { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
 </style>
