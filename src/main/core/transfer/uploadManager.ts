@@ -16,6 +16,7 @@ import {
 import type { AppSettings, ConflictPolicy, TaskStatus, TransferTask } from '@shared/types'
 import { emitTaskEvent, TASK_CHANNELS } from './taskEvents'
 import { logger } from '../logging/logger'
+import { SpeedLimiter } from './speedLimiter'
 
 interface PendingInput {
   accountId: string
@@ -31,8 +32,25 @@ export class UploadManager {
   private running = new Map<string, string>() // taskId -> token
   private requested = new Map<string, RequestedAction>()
   private kicking = false
+  /** 全局共享令牌桶：上传限速应是「总速率」，每任务各建一份会让 N 并发变成 N 倍速 */
+  private limiter: SpeedLimiter | null = null
+  private limiterKbps = 0
 
   constructor(private getSettings: () => AppSettings) {}
+
+  /** 取全局上传限速器；kbps<=0 表示不限速 */
+  private getLimiter(kbps: number): SpeedLimiter | null {
+    if (kbps <= 0) {
+      this.limiter = null
+      this.limiterKbps = 0
+      return null
+    }
+    if (!this.limiter || this.limiterKbps !== kbps) {
+      this.limiter = new SpeedLimiter(kbps)
+      this.limiterKbps = kbps
+    }
+    return this.limiter
+  }
 
   enqueue(inputs: PendingInput[]): TransferTask[] {
     const tasks = inputs.map((i) => {
@@ -126,6 +144,8 @@ export class UploadManager {
       }
 
       let meta
+      // 上传限速（审计 P1-1）：全局共享令牌桶，由驱动层对上传数据流做节流
+      const throttle = this.getLimiter(settings.uploadSpeedLimitKbps)
       if (size >= threshold && driver.multipartUpload) {
         const partSize = Math.max(settings.partSizeMB * 1024 * 1024, driver.caps.minPartSize)
         const resumed = getTask(task.id)?.checkpoint
@@ -134,11 +154,12 @@ export class UploadManager {
           checkpoint: resumed,
           onProgress,
           onCheckpoint: (cp: unknown) => saveCheckpoint(task.id, cp),
-          token
+          token,
+          throttle
         })
         meta = res.meta
       } else {
-        meta = await driver.putObject(task.bucket, key, task.localPath, { onProgress, token })
+        meta = await driver.putObject(task.bucket, key, task.localPath, { onProgress, token, throttle })
       }
       clearCheckpoint(task.id)
       updateTaskProgress(task.id, size)

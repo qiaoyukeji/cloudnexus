@@ -363,9 +363,15 @@ async function openMultipart(): Promise<void> {
     ElMessage.warning('请先在左侧选择 Bucket')
     return
   }
-  mpList.value = await call<Array<{ key: string; uploadId: string; initiated?: string }>>('objects:multipartList', {
-    accountId: selAccountId.value, bucket: selBucket.value
-  })
+  try {
+    mpList.value = await call<Array<{ key: string; uploadId: string; initiated?: string }>>('objects:multipartList', {
+      accountId: selAccountId.value, bucket: selBucket.value
+    })
+  } catch (e) {
+    // 厂商不支持列举时明确提示，避免与「确实没有碎片」混淆
+    mpList.value = []
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
 }
 
 async function abortPart(it: { key: string; uploadId: string }): Promise<void> {
@@ -665,13 +671,13 @@ onMounted(() => void loadAccounts())
       <div class="crumb-bar">
         <el-breadcrumb separator="/" style="font-size: 12px">
           <el-breadcrumb-item>
-            <a style="cursor: pointer" @click="enterDir('')">{{ selBucket ?? '未选择 Bucket' }}</a>
+            <a class="u-pointer" @click="enterDir('')">{{ selBucket ?? '未选择 Bucket' }}</a>
           </el-breadcrumb-item>
           <el-breadcrumb-item v-for="(s, i) in prefix.split('/').filter(Boolean)" :key="i">
-            <a style="cursor: pointer" @click="enterDir(prefix.split('/').filter(Boolean).slice(0, i + 1).join('/') + '/')">{{ s }}</a>
+            <a class="u-pointer" @click="enterDir(prefix.split('/').filter(Boolean).slice(0, i + 1).join('/') + '/')">{{ s }}</a>
           </el-breadcrumb-item>
         </el-breadcrumb>
-        <div style="flex: 1" />
+        <div class="u-flex-1" />
         <span class="sub-text">{{ rows.length }} 项</span>
       </div>
 
@@ -690,7 +696,7 @@ onMounted(() => void loadAccounts())
           <el-table-column type="selection" width="34" :selectable="(r: Row) => !r.isDir" />
           <el-table-column label="名称" min-width="280">
             <template #default="{ row }">
-              <a v-if="row.isDir" style="cursor: pointer" @click.stop="enterDir(row.key.slice(4))">{{ row.name }}</a>
+              <a v-if="row.isDir" class="u-pointer" @click.stop="enterDir(row.key.slice(4))">{{ row.name }}</a>
               <span v-else>{{ row.name }}</span>
             </template>
           </el-table-column>
@@ -736,7 +742,7 @@ onMounted(() => void loadAccounts())
             <div class="tile-name" :title="r.name">{{ r.name }}</div>
             <div class="tile-meta">{{ r.isDir ? '目录' : fmtSize(r.size) }}</div>
           </div>
-          <div v-if="!rows.length" class="empty-state" style="grid-column: 1 / -1">
+          <div v-if="!rows.length" class="empty-state u-span-all">
             <div class="empty-ico">🗂</div>
             <div>当前目录为空</div>
             <div class="sub-text">可拖拽文件到此处上传，或用工具栏「上传 / 传文件夹」</div>
@@ -768,7 +774,7 @@ onMounted(() => void loadAccounts())
           </template>
         </el-table-column>
       </el-table>
-      <div v-else class="sub-text">无遗留分片碎片（不支持的厂商会提示；七牛无会话列举接口）。</div>
+      <div v-else class="sub-text">无遗留分片碎片。阿里云 OSS / 腾讯云 COS / 又拍云支持列举与清理；七牛未开放未完成分片任务的列举接口。</div>
     </el-dialog>
 
     <el-dialog :model-value="stat !== null" title="Bucket 统计" width="480px" @update:model-value="stat = null">

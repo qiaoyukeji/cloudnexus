@@ -120,25 +120,25 @@ async function doTransfer(): Promise<void> {
         <div class="form-card-hd"><span class="ico"><el-icon><Cpu /></el-icon></span>传输与并发</div>
         <div class="form-card-body">
           <el-form-item label="文件级并发（1–64）">
-            <el-input-number v-model="form.concurrentFileTasks" :min="1" :max="64" style="width: 150px" />
-            <span class="sub-text" style="margin-left: 8px">海量小文件建议调高</span>
+            <el-input-number v-model="form.concurrentFileTasks" :min="1" :max="64" class="u-ctrl" />
+            <span class="sub-text u-ml-8">海量小文件建议调高</span>
           </el-form-item>
           <el-form-item label="分片上传阈值（MB）">
-            <el-input-number v-model="form.multipartThresholdMB" :min="1" :max="512" style="width: 150px" />
+            <el-input-number v-model="form.multipartThresholdMB" :min="1" :max="512" class="u-ctrl" />
           </el-form-item>
           <el-form-item label="分片大小（MB）">
-            <el-input-number v-model="form.partSizeMB" :min="1" :max="128" style="width: 150px" />
+            <el-input-number v-model="form.partSizeMB" :min="1" :max="128" class="u-ctrl" />
           </el-form-item>
           <el-form-item label="下载限速（KB/s，0 不限）">
-            <el-input-number v-model="form.downloadSpeedLimitKbps" :min="0" :max="1048576" style="width: 150px" />
-            <span class="sub-text" style="margin-left: 8px">全局总速率，所有下载任务共享一个令牌桶</span>
+            <el-input-number v-model="form.downloadSpeedLimitKbps" :min="0" :max="1048576" class="u-ctrl" />
+            <span class="sub-text u-ml-8">全局总速率，所有下载任务共享一个令牌桶</span>
           </el-form-item>
           <el-form-item label="上传限速（KB/s，0 不限）">
-            <el-input-number v-model="form.uploadSpeedLimitKbps" :min="0" :max="1048576" style="width: 150px" />
-            <span class="sub-text" style="margin-left: 8px">当前版本暂未生效：上传由厂商 SDK 直传，暂无法插入限速</span>
+            <el-input-number v-model="form.uploadSpeedLimitKbps" :min="0" :max="1048576" class="u-ctrl" />
+            <span class="sub-text u-ml-8">全局总速率，所有上传任务共享一个令牌桶；分片大文件上传由厂商 SDK 自行读流，不受此限速约束</span>
           </el-form-item>
           <el-form-item label="上传同名冲突默认策略">
-            <el-select v-model="form.conflictPolicy" style="width: 150px">
+            <el-select v-model="form.conflictPolicy" class="u-ctrl">
               <el-option value="overwrite" label="覆盖" />
               <el-option value="skip" label="跳过" />
               <el-option value="rename" label="自动重命名" />
@@ -152,7 +152,7 @@ async function doTransfer(): Promise<void> {
         <div class="form-card-hd"><span class="ico"><el-icon><Refresh /></el-icon></span>同步与冲突</div>
         <div class="form-card-body">
           <el-form-item label="双向冲突裁决默认">
-            <el-select v-model="form.syncConflictResolve" style="width: 300px">
+            <el-select v-model="form.syncConflictResolve" class="u-ctrl-wide">
               <el-option value="newer" label="保留较新版本（败方存副本）" />
               <el-option value="older" label="保留较旧版本（败方存副本）" />
               <el-option value="larger" label="保留较大文件（败方存副本）" />
@@ -162,13 +162,13 @@ async function doTransfer(): Promise<void> {
             </el-select>
           </el-form-item>
           <el-form-item label="同步回收站保留天数">
-            <el-input-number v-model="form.syncRecycleBinDays" :min="0" :max="365" style="width: 150px" />
-            <el-button size="small" :icon="FolderOpened" style="margin-left: 8px" @click="openRecycle">打开目录</el-button>
+            <el-input-number v-model="form.syncRecycleBinDays" :min="0" :max="365" class="u-ctrl" />
+            <el-button size="small" :icon="FolderOpened" class="u-ml-8" @click="openRecycle">打开目录</el-button>
             <el-button size="small" @click="openRecycleMgr">管理回收站</el-button>
-            <span class="sub-text" style="margin-left: 8px">0 = 直接删除</span>
+            <span class="sub-text u-ml-8">0 = 直接删除</span>
           </el-form-item>
           <el-form-item label="文件监听防抖（秒）">
-            <el-input-number v-model="form.watchDebounceSeconds" :min="0.5" :max="600" :step="0.5" style="width: 150px" />
+            <el-input-number v-model="form.watchDebounceSeconds" :min="0.5" :max="600" :step="0.5" class="u-ctrl" />
           </el-form-item>
         </div>
       </div>
@@ -178,13 +178,13 @@ async function doTransfer(): Promise<void> {
         <div class="form-card-hd"><span class="ico"><el-icon><Monitor /></el-icon></span>外观与网络</div>
         <div class="form-card-body">
           <el-form-item label="主题">
-            <el-select v-model="form.theme" style="width: 150px">
+            <el-select v-model="form.theme" class="u-ctrl">
               <el-option value="light" label="亮色" />
               <el-option value="dark" label="暗色" />
             </el-select>
           </el-form-item>
           <el-form-item label="HTTP 代理">
-            <el-input v-model="form.proxy" placeholder="http://127.0.0.1:7890，留空直连（SOCKS5 视驱动支持）" style="width: 300px" />
+            <el-input v-model="form.proxy" placeholder="http://127.0.0.1:7890，留空直连（SOCKS5 视驱动支持）" class="u-ctrl-wide" />
           </el-form-item>
         </div>
       </div>
@@ -259,7 +259,7 @@ async function doTransfer(): Promise<void> {
             <el-button size="small" type="danger" plain>清空全部</el-button>
           </template>
         </el-popconfirm>
-        <span class="sub-text" style="align-self: center">还原后回到原始路径；原路径被占用时自动加「(还原)」后缀</span>
+        <span class="sub-text u-self-center">还原后回到原始路径；原路径被占用时自动加「(还原)」后缀</span>
       </div>
       <el-table :data="recycleEntries" size="small" max-height="420">
         <el-table-column prop="date" label="日期" width="100" />

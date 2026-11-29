@@ -23,15 +23,15 @@ onMounted(async () => {
   <el-dialog v-model="visible" title="关于" width="460px">
     <div style="display: flex; gap: 16px; align-items: flex-start">
       <img src="/icon.png" style="width: 72px; height: 72px; border-radius: 14px" alt="logo" />
-      <div style="flex: 1">
-        <div style="font-size: 16px; font-weight: 600">{{ APP_NAME }} <span style="font-weight: 400; color: var(--c-text-sub)">{{ APP_NAME_EN }}</span></div>
+      <div class="u-flex-1">
+        <div style="font-size: 16px; font-weight: 600">{{ APP_NAME }} <span class="u-muted">{{ APP_NAME_EN }}</span></div>
         <div class="sub-text" style="margin-top: 4px">
           多云对象存储聚合管理客户端 —— 统一管理阿里云 OSS、腾讯云 COS、七牛 Kodo、又拍云：
           文件浏览、分片断点续传、本地目录双向同步、批量运维。本地直连厂商 API，无中转服务。
         </div>
         <div style="margin-top: 8px; font-size: 12px">
           版本 <strong>v{{ version }}</strong>
-          <el-tag size="small" type="info" style="margin-left: 8px">内部工具</el-tag>
+          <el-tag size="small" type="info" class="u-ml-8">内部工具</el-tag>
           <el-tag size="small" type="info" style="margin-left: 4px">Windows 10/11 x64</el-tag>
         </div>
         <div style="margin-top: 10px; font-size: 12px">

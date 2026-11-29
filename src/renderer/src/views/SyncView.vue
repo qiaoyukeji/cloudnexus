@@ -263,7 +263,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div v-if="!tasks.length" class="empty-state" style="grid-column: 1 / -1">
+      <div v-if="!tasks.length" class="empty-state u-span-all">
         <div class="empty-ico">🔄</div>
         <div>还没有同步任务</div>
         <div class="sub-text">新建任务后，本地目录与云端空间将自动保持一致</div>
@@ -280,18 +280,18 @@ onMounted(async () => {
           </div>
         </el-form-item>
         <el-form-item label="存储账号" prop="accountId">
-          <el-select v-model="form.accountId" style="width: 100%" @change="loadBuckets($event).catch((e) => ElMessage.error((e as Error).message))">
+          <el-select v-model="form.accountId" class="u-w-full" @change="loadBuckets($event).catch((e) => ElMessage.error((e as Error).message))">
             <el-option v-for="a in accounts" :key="a.id" :value="a.id" :label="`${VENDOR_LABELS[a.vendor]} · ${a.name}`" />
           </el-select>
         </el-form-item>
         <el-form-item label="Bucket" prop="bucket">
-          <el-select v-model="form.bucket" style="width: 100%" filterable>
+          <el-select v-model="form.bucket" class="u-w-full" filterable>
             <el-option v-for="b in bucketOptions" :key="b" :value="b" :label="b" />
           </el-select>
         </el-form-item>
         <el-form-item label="云端前缀目录"><el-input v-model="form.remotePrefix" placeholder="docs/2024/，留空为桶根" /></el-form-item>
         <el-form-item label="同步模式">
-          <el-select v-model="form.mode" style="width: 100%">
+          <el-select v-model="form.mode" class="u-w-full">
             <el-option value="upload" label="上传同步（本地 → 云端，备份场景）" />
             <el-option value="download" label="下载同步（云端 → 本地）" />
             <el-option value="bidirectional" label="双向同步（冲突检测与裁决）" />
@@ -299,14 +299,14 @@ onMounted(async () => {
         </el-form-item>
         <el-form-item label="定时间隔（分）">
           <el-input-number v-model="form.scheduleMinutes" :min="0" :max="43200" :step="5" style="width: 160px" />
-          <span class="sub-text" style="margin-left: 8px">0 = 仅手动；错过周期启动后补跑一次</span>
+          <span class="sub-text u-ml-8">0 = 仅手动；错过周期启动后补跑一次</span>
         </el-form-item>
         <el-form-item label="文件监听自动同步">
           <el-switch v-model="form.autoWatch" />
-          <span class="sub-text" style="margin-left: 8px">本地变更防抖后自动触发</span>
+          <span class="sub-text u-ml-8">本地变更防抖后自动触发</span>
         </el-form-item>
         <el-form-item label="冲突裁决（双向）">
-          <el-select v-model="form.conflictResolve" style="width: 100%" clearable placeholder="继承全局默认">
+          <el-select v-model="form.conflictResolve" class="u-w-full" clearable placeholder="继承全局默认">
             <el-option v-for="o in resolveOptions" :key="o.value" :value="o.value" :label="o.label" />
           </el-select>
         </el-form-item>
@@ -316,11 +316,11 @@ onMounted(async () => {
         <el-form-item label="包含规则"><el-input v-model="form.includePatterns" type="textarea" :rows="1" placeholder="留空 = 全部" /></el-form-item>
         <el-form-item label="镜像删除（高危）">
           <el-switch v-model="form.mirrorDelete" />
-          <span class="sub-text" style="margin-left: 8px">单向模式删除对侧多余文件；运行前强确认</span>
+          <span class="sub-text u-ml-8">单向模式删除对侧多余文件；运行前强确认</span>
         </el-form-item>
         <el-form-item label="删除传播（双向）">
           <el-switch v-model="form.propagateDelete" />
-          <span class="sub-text" style="margin-left: 8px">关闭时：云端删除的文件恢复回本地</span>
+          <span class="sub-text u-ml-8">关闭时：云端删除的文件恢复回本地</span>
         </el-form-item>
       </el-form>
       <template #footer>

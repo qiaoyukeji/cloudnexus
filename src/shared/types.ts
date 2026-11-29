@@ -1,5 +1,6 @@
 // 统一共享类型：驱动元数据模型、账号、任务、同步、IPC 契约
 // 对应需求文档 V1.2 第 8.2/8.3 节
+import type { Transform } from 'stream'
 
 export type VendorId = 'oss' | 'cos' | 'kodo' | 'upyun'
 
@@ -65,6 +66,17 @@ export interface DriverCaps {
   maxParts: number
   minPartSize: number
   supportsRangeDownload: boolean
+}
+
+/**
+ * 上传限速器（审计 P1-1）。
+ *
+ * 驱动层只依赖这一结构，不耦合 transfer 层的具体实现：
+ * 把待上传的数据流交给 wrapStream() 包装后传给 SDK，即可按令牌桶节奏放行。
+ */
+export interface Throttle {
+  /** 返回一个对输入流做限速包装的可读流 */
+  wrapStream(): Transform
 }
 
 /** 鉴权信息（per-vendor） */
@@ -258,7 +270,14 @@ export interface IStorageDriver {
     bucket: string,
     key: string,
     localPath: string,
-    opts?: { mimeType?: string; headers?: Record<string, string>; onProgress?: TransferProgressCb; token?: string }
+    opts?: {
+      mimeType?: string
+      headers?: Record<string, string>
+      onProgress?: TransferProgressCb
+      token?: string
+      /** 上传限速器：驱动层把待上传的数据流经此包装后交给 SDK（审计 P1-1） */
+      throttle?: Throttle | null
+    }
   ): Promise<ObjectMeta>
   /** 分片上传（≥大文件阈值）；支持 checkpoint 断点续传（需求 6.3.2） */
   multipartUpload(
@@ -273,6 +292,8 @@ export interface IStorageDriver {
       onProgress?: TransferProgressCb
       onCheckpoint?: (cp: unknown) => void
       token?: string
+      /** 上传限速器（审计 P1-1） */
+      throttle?: Throttle | null
     }
   ): Promise<{ meta: ObjectMeta; checkpoint?: unknown }>
   /** 取消进行中的传输（按 token 标识一次调用；尽力而为） */

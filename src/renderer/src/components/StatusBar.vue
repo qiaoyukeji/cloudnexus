@@ -47,11 +47,11 @@ onMounted(async () => {
       <span style="color: var(--c-text)">{{ running }}</span>
       运行
       <template v-if="failed > 0">
-        · <span class="sb-dot err" /> <span style="color: var(--c-danger); font-weight: 600">{{ failed }} 失败</span>
+        · <span class="sb-dot err u-danger" /> <span>{{ failed }} 失败</span>
       </template>
       <template v-if="speed > 0"> · {{ fmtSpeed(speed) }}</template>
     </span>
-    <div style="flex: 1" />
+    <div class="u-flex-1" />
     <span class="sb-item sub">凭据 DPAPI 加密 · 直连厂商 API 无中转</span>
     <span class="sb-sep" />
     <span class="sb-item sub">云枢 CloudNexus v{{ version }}</span>

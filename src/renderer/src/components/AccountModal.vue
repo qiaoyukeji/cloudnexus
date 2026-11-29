@@ -177,7 +177,7 @@ async function test(): Promise<void> {
           </span>
         </header>
         <el-form-item label="厂商">
-          <el-select v-model="form.vendor" :disabled="!!account" style="width: 100%">
+          <el-select v-model="form.vendor" :disabled="!!account" class="u-w-full">
             <el-option v-for="(label, v) in VENDOR_LABELS" :key="v" :value="v" :label="label" />
           </el-select>
         </el-form-item>

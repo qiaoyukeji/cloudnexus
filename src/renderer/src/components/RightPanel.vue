@@ -100,10 +100,10 @@ async function copy(text: string): Promise<void> {
       <el-descriptions :column="1" size="small" border>
         <el-descriptions-item label="类型">{{ task.kind === 'upload' ? '上传' : '下载' }}任务</el-descriptions-item>
         <el-descriptions-item label="对象 key">
-          <span style="word-break: break-all">{{ task.key }}</span>
+          <span class="u-break">{{ task.key }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="本地路径">
-          <span style="word-break: break-all; font-size: 11px">{{ task.localPath }}</span>
+          <span class="u-break-sm">{{ task.localPath }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="大小">{{ fmtSize(task.size) }}（已传 {{ fmtSize(task.transferred) }}）</el-descriptions-item>
         <el-descriptions-item label="状态">{{ task.status }}</el-descriptions-item>
@@ -116,8 +116,8 @@ async function copy(text: string): Promise<void> {
           {{ task.checkpoint ? '有（重启可续传）' : '无' }}
         </el-descriptions-item>
       </el-descriptions>
-      <div v-if="task.error" style="margin-top: 8px">
-        <div class="sub-text" style="color: var(--c-danger); font-weight: 600">失败原因</div>
+      <div v-if="task.error" class="u-mt-8">
+        <div class="sub-text u-danger">失败原因</div>
         <div style="font-size: 11px; white-space: pre-wrap; word-break: break-all; color: var(--c-danger)">
           {{ task.error }}
         </div>
@@ -127,7 +127,7 @@ async function copy(text: string): Promise<void> {
     <template v-else-if="obj">
       <el-descriptions :column="1" size="small" border>
         <el-descriptions-item label="对象 key">
-          <span style="word-break: break-all">{{ obj.key }}</span>
+          <span class="u-break">{{ obj.key }}</span>
           <el-button size="small" text :icon="CopyIcon" title="复制 key" @click="copy(obj.key)" />
         </el-descriptions-item>
         <el-descriptions-item label="Bucket">{{ obj.bucket }}</el-descriptions-item>
@@ -138,7 +138,7 @@ async function copy(text: string): Promise<void> {
         </el-descriptions-item>
         <el-descriptions-item label="MIME">{{ obj.mimeType ?? '-' }}</el-descriptions-item>
         <el-descriptions-item label="校验值">
-          <span style="word-break: break-all; font-size: 11px">{{ obj.contentHash ?? obj.etag ?? '-' }}</span>
+          <span class="u-break-sm">{{ obj.contentHash ?? obj.etag ?? '-' }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="恢复状态">
           {{ obj.restoreState === 'Restoring' ? '恢复中' : obj.restoreState === 'Restored' ? '已恢复' : '未归档/未发起' }}

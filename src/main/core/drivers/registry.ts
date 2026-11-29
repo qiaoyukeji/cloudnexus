@@ -1,6 +1,6 @@
 // 驱动注册表：按账号创建并缓存驱动实例（需求 8.1）
 import { getDecryptedCredentials } from '../store/accounts'
-import type { AccountCredentials, DriverCaps, IStorageDriver, VendorId } from '@shared/types'
+import type { AccountCredentials, IStorageDriver } from '@shared/types'
 import { OssDriver } from './oss'
 import { CosDriver } from './cos'
 import { KodoDriver } from './kodo'
@@ -47,20 +47,5 @@ export function createDriver(creds: AccountCredentials): IStorageDriver {
       return new UpyunDriver(creds)
     default:
       throw new Error(`不支持的厂商: ${String(creds.vendor)}`)
-  }
-}
-
-/** 供 UI 展示的厂商能力差异说明 */
-export function vendorCaps(vendor: VendorId): DriverCaps {
-  const fake = { vendor } as AccountCredentials
-  switch (vendor) {
-    case 'oss':
-      return new OssDriver(fake).caps
-    case 'cos':
-      return new CosDriver(fake).caps
-    case 'kodo':
-      return new KodoDriver(fake).caps
-    case 'upyun':
-      return new UpyunDriver(fake).caps
   }
 }

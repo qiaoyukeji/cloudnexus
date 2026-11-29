@@ -82,6 +82,30 @@ const SCHEMA_STATEMENTS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_tasks_kind_status ON transfer_tasks(kind, status)`
 ]
 
+/**
+ * 当前 schema 版本（审计 P2-6）。
+ * 结构变更时 +1，并在 MIGRATIONS 中补齐对应升级步骤。
+ * 版本号存于 SQLite 的 user_version PRAGMA，不额外建表。
+ */
+const SCHEMA_VERSION = 1
+
+/**
+ * 版本化迁移步骤：每个步骤把库从 to-1 升到 to。
+ * 步骤内部必须幂等（旧库可能已含目标列），以便在既有用户库上安全重放。
+ */
+const MIGRATIONS: Array<{ to: number; up: () => void }> = [
+  {
+    to: 1,
+    up: () => {
+      // v1：后补的历史列（旧版本库缺失）
+      addColumn('accounts', 'url_template', 'url_template TEXT')
+      addColumn('sync_tasks', 'schedule_minutes', 'schedule_minutes INTEGER NOT NULL DEFAULT 0')
+      addColumn('sync_tasks', 'auto_watch', 'auto_watch INTEGER NOT NULL DEFAULT 0')
+      addColumn('sync_tasks', 'conflict_resolve', 'conflict_resolve TEXT')
+    }
+  }
+]
+
 export function initDb(dir: string): void {
   db = new DatabaseSync(join(dir, 'cloudstore.db'))
   for (const sql of SCHEMA_STATEMENTS) {
@@ -90,18 +114,73 @@ export function initDb(dir: string): void {
   migrate()
 }
 
-/** 旧库升级：缺失列补齐（静态列名，参数化执行） */
+/** 读取库当前的 schema 版本（从未设置过时为 0） */
+function currentVersion(): number {
+  if (!db) return 0
+  const row = db.prepare('PRAGMA user_version').get() as unknown as { user_version?: number } | undefined
+  return Number(row?.user_version ?? 0)
+}
+
+/** 写入 schema 版本（PRAGMA 赋值不支持参数绑定，此处仅写入内部常量整数） */
+function setVersion(v: number): void {
+  if (!db) return
+  db.prepare(`PRAGMA user_version = ${Math.trunc(v)}`).run()
+}
+
+/** 旧库升级：按版本号逐步执行迁移，步骤在事务中完成 */
 function migrate(): void {
   if (!db) return
-  const columns = (table: string): string[] =>
-    (db!.prepare(`PRAGMA table_info(${table})`).all() as unknown as Array<{ name: string }>).map((r) => r.name)
-  const addColumn = (table: string, col: string, ddl: string): void => {
-    if (!columns(table).includes(col)) db!.prepare(`ALTER TABLE ${table} ADD COLUMN ${ddl}`).run()
+  let v = currentVersion()
+  const steps = MIGRATIONS.filter((m) => m.to > v).sort((a, b) => a.to - b.to)
+  for (const step of steps) {
+    withTransaction(() => step.up())
+    setVersion(step.to)
+    v = step.to
   }
-  addColumn('accounts', 'url_template', 'url_template TEXT')
-  addColumn('sync_tasks', 'schedule_minutes', 'schedule_minutes INTEGER NOT NULL DEFAULT 0')
-  addColumn('sync_tasks', 'auto_watch', 'auto_watch INTEGER NOT NULL DEFAULT 0')
-  addColumn('sync_tasks', 'conflict_resolve', 'conflict_resolve TEXT')
+}
+
+/** 缺失列补齐（静态列名，参数化执行） */
+function addColumn(table: string, col: string, ddl: string): void {
+  if (!db) return
+  const cols = (db.prepare(`PRAGMA table_info(${table})`).all() as unknown as Array<{ name: string }>).map(
+    (r) => r.name
+  )
+  if (!cols.includes(col)) db.prepare(`ALTER TABLE ${table} ADD COLUMN ${ddl}`).run()
+}
+
+/** 事务嵌套深度：0 表示当前不在事务中 */
+let txDepth = 0
+
+/**
+ * 事务包装（审计 P2-6）。
+ * node:sqlite 不支持嵌套 BEGIN，内层调用直接并入外层事务。
+ */
+export function withTransaction<T>(fn: () => T): T {
+  const d = getDb()
+  if (txDepth > 0) {
+    txDepth++
+    try {
+      return fn()
+    } finally {
+      txDepth--
+    }
+  }
+  d.exec('BEGIN')
+  txDepth = 1
+  try {
+    const result = fn()
+    d.exec('COMMIT')
+    return result
+  } catch (e) {
+    try {
+      d.exec('ROLLBACK')
+    } catch {
+      /* 回滚失败时保留原始异常 */
+    }
+    throw e
+  } finally {
+    txDepth = 0
+  }
 }
 
 export function getDb(): DatabaseSync {

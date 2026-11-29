@@ -1,7 +1,7 @@
 // 阿里云 OSS 驱动（官方 SDK ali-oss）
 // 能力清单依据需求文档 V1.2 第 10.1 节：分片 ≤10000/单片 100KB–5GB、CRC64 仅服务端返回、V4 预签名 ≤7 天、RestoreObject 归档/冷归档
 import OSS from 'ali-oss'
-import { statSync } from 'fs'
+import { createReadStream, statSync } from 'fs'
 import {
   DEFAULT_CAPS,
   type AccountCredentials,
@@ -12,7 +12,8 @@ import {
   type ObjectMeta,
   type ObjectPage,
   type RestoreState,
-  type StorageClass
+  type StorageClass,
+  type Throttle
 } from '@shared/types'
 import { counterStream, errText } from './util'
 
@@ -200,15 +201,33 @@ export class OssDriver implements IStorageDriver {
     bucket: string,
     key: string,
     localPath: string,
-    opts?: { mimeType?: string; headers?: Record<string, string>; onProgress?: (t: number, total: number) => void; token?: string }
+    opts?: {
+      mimeType?: string
+      headers?: Record<string, string>
+      onProgress?: (t: number, total: number) => void
+      token?: string
+      throttle?: Throttle | null
+    }
   ): Promise<ObjectMeta> {
     await this.ensureBucketRegion(bucket)
     const size = statSync(localPath).size
     opts?.onProgress?.(0, size)
-    const res = (await this.client(bucket, opts?.token).put(key, localPath, {
-      mime: opts?.mimeType,
-      headers: opts?.headers
-    } as never)) as unknown as { res: { headers: Record<string, string> } }
+    const client = this.client(bucket, opts?.token)
+    let res: { res: { headers: Record<string, string> } }
+    if (opts?.throttle) {
+      // 限速上传：改传经令牌桶包装的流，SDK 不再自行读文件。
+      // 需显式带上 Content-Length，否则会退化为 chunked 传输
+      const body = createReadStream(localPath).pipe(opts.throttle.wrapStream())
+      res = (await client.put(key, body as never, {
+        mime: opts?.mimeType,
+        headers: { ...(opts?.headers ?? {}), 'Content-Length': String(size) }
+      } as never)) as unknown as { res: { headers: Record<string, string> } }
+    } else {
+      res = (await client.put(key, localPath, {
+        mime: opts?.mimeType,
+        headers: opts?.headers
+      } as never)) as unknown as { res: { headers: Record<string, string> } }
+    }
     opts?.onProgress?.(size, size)
     const h = res.res?.headers ?? {}
     return {
@@ -320,5 +339,46 @@ export class OssDriver implements IStorageDriver {
     } catch (e) {
       throw new Error(`获取 Bucket 统计失败（接口有限频，延迟可能超 1 小时）: ${errText(e)}`)
     }
+  }
+
+  /**
+   * 列举未完成的分片上传任务（审计 P1-5）。
+   * OSS 的 ListMultipartUploads 通过 marker 分页，这里循环拉全量。
+   */
+  async listMultipartUploads(
+    bucket: string
+  ): Promise<Array<{ key: string; uploadId: string; initiated?: string }>> {
+    await this.ensureBucketRegion(bucket)
+    const c = this.client(bucket) as unknown as {
+      listUploads(q: Record<string, unknown>): Promise<{
+        uploads?: Array<{ name?: string; uploadId?: string; initiated?: string }>
+        nextKeyMarker?: string
+        nextUploadIdMarker?: string
+        isTruncated?: boolean
+      }>
+    }
+    const out: Array<{ key: string; uploadId: string; initiated?: string }> = []
+    let keyMarker = ''
+    let uploadIdMarker = ''
+    for (let guard = 0; guard < 50; guard++) {
+      const q: Record<string, unknown> = { 'max-uploads': 1000 }
+      if (keyMarker) q['key-marker'] = keyMarker
+      if (uploadIdMarker) q['upload-id-marker'] = uploadIdMarker
+      const res = await c.listUploads(q)
+      for (const u of res.uploads ?? []) {
+        out.push({ key: u.name ?? '', uploadId: u.uploadId ?? '', initiated: u.initiated })
+      }
+      if (!res.isTruncated || !res.nextKeyMarker) break
+      keyMarker = res.nextKeyMarker
+      uploadIdMarker = res.nextUploadIdMarker ?? ''
+    }
+    return out
+  }
+
+  /** 中止未完成的分片上传任务，释放已上传分片占用的存储 */
+  async abortMultipartUpload(bucket: string, key: string, uploadId: string): Promise<void> {
+    await this.ensureBucketRegion(bucket)
+    // ali-oss 的 abortMultipartUpload 为位置参数签名 (name, uploadId, options)
+    await this.client(bucket).abortMultipartUpload(key, uploadId)
   }
 }

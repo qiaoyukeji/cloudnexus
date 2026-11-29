@@ -6,7 +6,7 @@ import { join } from 'path'
 import { pipeline } from 'stream/promises'
 import { getDriver } from '../drivers/registry'
 import { listAllObjects } from '../drivers/listAll'
-import { errText, runWithConcurrency, toLongPath } from '../drivers/util'
+import { conflictCopyKey, errText, runWithConcurrency, toLongPath } from '../drivers/util'
 import { getSettings } from '../store/settings'
 import {
   loadSnapshot,
@@ -29,16 +29,6 @@ import { scanLocalDir, type LocalFileEntry } from './scanner'
 import { randomUUID } from 'crypto'
 import { emitTaskEvent, TASK_CHANNELS } from '../transfer/taskEvents'
 import { logger } from '../logging/logger'
-
-function conflictLocalPath(p: string): string {
-  const dot = p.lastIndexOf('.')
-  const sep = Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/'))
-  // 去掉毫秒分隔点：20261128T101010.123 → 20261128T101010（否则会得到带双点的文件名）
-  const stamp = new Date().toISOString().replace(/[-:T]/g, '').replace(/\..*$/, '').slice(0, 14)
-  const base = dot > sep ? p.slice(0, dot) : p
-  const ext = dot > sep ? p.slice(dot) : ''
-  return `${base}.conflict-${stamp}${ext}`
-}
 
 export class SyncEngine {
   private running = new Set<string>()
@@ -104,7 +94,7 @@ export class SyncEngine {
     return result
   }
 
-  private scanLocal(task: SyncTaskConfig): Map<string, LocalFileEntry> {
+  private async scanLocal(task: SyncTaskConfig): Promise<Map<string, LocalFileEntry>> {
     const filter = new PathFilter({ include: task.includePatterns, exclude: task.excludePatterns })
     return scanLocalDir(task.localDir, filter)
   }
@@ -114,7 +104,7 @@ export class SyncEngine {
     const task = getSyncTask(taskId)
     if (!task) throw new Error('同步任务不存在')
     const driver = getDriver(task.accountId)
-    const local = this.scanLocal(task)
+    const local = await this.scanLocal(task)
     const remote = await this.listRemoteAll(driver, task.bucket, task.remotePrefix, new PathFilter({ include: task.includePatterns, exclude: task.excludePatterns }))
     const entries = this.buildSnapshotEntries(local, remote)
     saveSnapshot(taskId, entries)
@@ -162,7 +152,7 @@ export class SyncEngine {
     try {
       const settings = getSettings()
       const driver = getDriver(task.accountId)
-      const local = this.scanLocal(task)
+      const local = await this.scanLocal(task)
       const remote = await this.listRemoteAll(
         driver,
         task.bucket,
@@ -241,7 +231,7 @@ export class SyncEngine {
         summary.finishedAt = new Date().toISOString()
         try {
           // 重建快照：以执行后的两侧现状为准（自愈式基准更新）
-          const localAfter = this.scanLocal(task)
+          const localAfter = await this.scanLocal(task)
           const remoteAfter = await this.listRemoteAll(
             driver,
             task.bucket,
@@ -323,7 +313,7 @@ export class SyncEngine {
           }
           if (conflictResolve === 'keep-both') {
             // 保留双方：本地正文不动，云端版本另存本地副本
-            await this.downloadOne(driver, task.bucket, remoteKey, conflictLocalPath(localAbs))
+            await this.downloadOne(driver, task.bucket, remoteKey, conflictCopyKey(localAbs))
             log('ok', entry.remoteSize, '冲突保留双方：云端版本已存为本地副本')
             return { ok: true, action: 'conflict' }
           }
@@ -344,12 +334,12 @@ export class SyncEngine {
           const label = WINNER_LABEL[conflictResolve] ?? '较新'
           if (localWins) {
             // 云端败方先下载为本地冲突副本，再上传本地正文覆盖
-            await this.downloadOne(driver, task.bucket, remoteKey, conflictLocalPath(localAbs))
+            await this.downloadOne(driver, task.bucket, remoteKey, conflictCopyKey(localAbs))
             await this.uploadOne(driver, settings, task.bucket, remoteKey, localAbs)
             log('ok', entry.localSize, `冲突：保留本地${label}版本，云端版本已存副本`)
           } else {
             // 本地败方先另存副本，再下载云端正文覆盖
-            await copyFile(localAbs, conflictLocalPath(localAbs))
+            await copyFile(localAbs, conflictCopyKey(localAbs))
             await this.downloadOne(driver, task.bucket, remoteKey, localAbs)
             log('ok', entry.remoteSize, `冲突：保留云端${label}版本，本地版本已存副本`)
           }

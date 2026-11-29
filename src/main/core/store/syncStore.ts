@@ -1,6 +1,6 @@
 // 同步任务配置 / 快照 / 运行日志持久化（需求 6.5.1.3 / 6.5.6.3）
 import { randomUUID } from 'crypto'
-import { getDb, nowIso } from './db'
+import { getDb, nowIso, withTransaction } from './db'
 import type { SyncDiffEntry, SyncMode, SyncRunLogEntry, SyncRunSummary, SyncTaskConfig, SyncTaskView } from '@shared/types'
 
 interface SyncTaskRow {
@@ -174,15 +174,19 @@ export function loadSnapshot(taskId: string): Map<string, SnapshotEntry> {
 }
 
 export function saveSnapshot(taskId: string, entries: Iterable<SnapshotEntry>): void {
-  const db = getDb()
-  db.prepare('DELETE FROM sync_snapshots WHERE task_id = ?').run(taskId)
-  const st = db.prepare(
-    'INSERT OR REPLACE INTO sync_snapshots (task_id, path, side, size, mtime, hash) VALUES (?,?,?,?,?,?)'
-  )
-  for (const e of entries) {
-    if (e.local) st.run(taskId, e.path, 'local', e.local.size, e.local.mtime, null)
-    if (e.remote) st.run(taskId, e.path, 'remote', e.remote.size, e.remote.mtime, e.remote.hash ?? null)
-  }
+  // 审计 P2-6：整体删除 + 逐条插入必须在一个事务内，
+  // 否则中途失败会留下「快照被清空但只写了一半」的损坏状态
+  withTransaction(() => {
+    const db = getDb()
+    db.prepare('DELETE FROM sync_snapshots WHERE task_id = ?').run(taskId)
+    const st = db.prepare(
+      'INSERT OR REPLACE INTO sync_snapshots (task_id, path, side, size, mtime, hash) VALUES (?,?,?,?,?,?)'
+    )
+    for (const e of entries) {
+      if (e.local) st.run(taskId, e.path, 'local', e.local.size, e.local.mtime, null)
+      if (e.remote) st.run(taskId, e.path, 'remote', e.remote.size, e.remote.mtime, e.remote.hash ?? null)
+    }
+  })
 }
 
 // ---------- 运行日志 ----------
