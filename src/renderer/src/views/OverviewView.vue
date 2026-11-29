@@ -2,10 +2,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import {
-  Box, Collection, Files, Grid, Key, MagicStick, Monitor, Refresh, Setting, Upload, WarningFilled
+  Box, Collection, Files, Grid, Key, MagicStick, Refresh, Setting, Upload, WarningFilled
 } from '@element-plus/icons-vue'
 import { call } from '../api'
-import { APP_NAME, APP_NAME_EN, REPO_URL, enterWorkspace, openExternal, store } from '../store'
+import { APP_NAME, APP_NAME_EN, REPO_URL, enterWorkspace, openExternal } from '../store'
 import { VENDOR_LABELS, type AccountView, type BucketInfo, type SyncTaskView, type TransferTask } from '@shared/types'
 import AccountModal from '../components/AccountModal.vue'
 
@@ -209,13 +209,6 @@ onMounted(() => void load())
             <div class="metric-body">
               <div class="metric-val">{{ failedCount }}</div>
               <div class="metric-lbl">失败任务</div>
-            </div>
-          </div>
-          <div class="metric">
-            <div class="metric-ico"><el-icon :size="14"><Monitor /></el-icon></div>
-            <div class="metric-body">
-              <div class="metric-val">{{ store.theme === 'dark' ? '暗色' : '亮色' }}</div>
-              <div class="metric-lbl">界面主题</div>
             </div>
           </div>
         </div>
