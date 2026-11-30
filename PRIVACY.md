@@ -140,7 +140,7 @@ Microsoft Store（MSIX）版的路径不同：包容器会把用户数据重定�
 
 ## 十、联系我们
 
-问题反馈：**qiaoyukeji@gmail.com**
+问题反馈：**wenwenzha@outlook.com**
 
 开源仓库与问题追踪：
 <https://github.com/qiaoyukeji/cloudnexus/issues>

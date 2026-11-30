@@ -8,7 +8,7 @@
 
 **当前版本 v0.3.0** · 应用名「云枢 CloudNexus」（枢 = 聚合枢纽），图标为云形 + 四厂商色圆点。
 
-> Copyright © 2026 查文文 · 问题反馈：qiaoyukeji@gmail.com
+> Copyright © 2026 查文文 · 问题反馈：wenwenzha@outlook.com
 
 > 版本号以 `package.json` 的 `version` 字段为唯一来源。执行 `node scripts/build-portable.mjs` 时会自动同步到本文档与使用文档；手动升版请用 `node scripts/build-portable.mjs --bump patch|minor|major`。
 
@@ -88,7 +88,7 @@ node scripts/build-portable.mjs --bump major
 
 - 版权：Copyright © 2026 查文文（同时写入 exe 文件属性，可在「属性 → 详细信息」查看）
 - 许可：**MIT**（开源，可自由使用、修改与再分发）
-- 问题反馈：**qiaoyukeji@gmail.com**（关于对话框 / 欢迎页 / 设置页均可点击唤起系统邮件客户端，也可一键复制）
+- 问题反馈：**wenwenzha@outlook.com**（关于对话框 / 欢迎页 / 设置页均可点击唤起系统邮件客户端，也可一键复制）
 - 隐私政策：[PRIVACY.md](PRIVACY.md)（应用内「设置 → 隐私与数据」与「关于」对话框均有入口）
 
 ## 隐私与数据
