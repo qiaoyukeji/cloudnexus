@@ -1,7 +1,7 @@
 // 首次启动功能导览页（需求：进入后第一个板块为功能介绍，让新用户了解功能与支持平台）
 <script setup lang="ts">
 import { Cpu, FolderChecked, Lock, Refresh, Sort, UploadFilled } from '@element-plus/icons-vue'
-import { APP_NAME, APP_NAME_EN, REPO_URL, enterWorkspace, openExternal, store } from '../store'
+import { APP_NAME, APP_NAME_EN, REPO_URL, GITEE_URL, enterWorkspace, openExternal, store } from '../store'
 import { call } from '../api'
 
 const features = [
@@ -55,7 +55,9 @@ async function start(): Promise<void> {
         <el-button type="primary" size="default" @click="start">进入总览</el-button>
         <span class="sub-text">版本信息与开源地址见左侧导航栏底部的「关于」</span>
         <div class="u-flex-1" />
-        <a class="ext-link" @click="openExternal(REPO_URL)">项目主页 ↗</a>
+        <a class="ext-link" @click="openExternal(REPO_URL)">GitHub ↗</a>
+        <span style="margin: 0 6px">·</span>
+        <a class="ext-link" @click="openExternal(GITEE_URL)">Gitee ↗</a>
       </div>
     </div>
   </div>

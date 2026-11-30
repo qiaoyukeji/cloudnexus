@@ -39,6 +39,8 @@ onMounted(async () => {
           <a class="ext-link" @click="openExternal(REPO_URL)">GitHub ↗</a>
           <span style="margin: 0 6px">·</span>
           <a class="ext-link" @click="openExternal(GITEE_URL)">Gitee ↗</a>
+          <span style="margin: 0 6px">·</span>
+          <span class="sub-text">双托管，内容一致</span>
         </div>
         <div class="sub-text" style="margin-top: 10px; line-height: 1.6">
           第三方组件：Electron · Vue 3 · Element Plus · TypeScript · ali-oss · cos-nodejs-sdk-v5 ·
