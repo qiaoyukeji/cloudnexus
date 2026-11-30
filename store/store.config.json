@@ -1,8 +1,8 @@
 {
   "$schema": "./store.config.schema.json",
-  "identityName": "qiaoyukeji.CloudNexus",
-  "publisher": "CN=00000000-0000-0000-0000-000000000000",
-  "publisherDisplayName": "qiaoyukeji",
+  "identityName": "F5E5ADD0.CloudNexus",
+  "publisher": "CN=DAFF72A7-C861-4CA0-A51D-46A21512EF66",
+  "publisherDisplayName": "查文文",
   "applicationId": "CloudNexus",
   "displayName": "云枢 CloudNexus",
   "description": "多云对象存储聚合管理客户端，统一管理阿里云 OSS、腾讯云 COS、七牛 Kodo、又拍云 Upyun 的对象，支持浏览、上传、下载、预览与双向同步。",
@@ -16,6 +16,14 @@
     "runFullTrust"
   ],
   "executable": "CloudNexus.exe",
+  "storeIdentity": {
+    "packageFamilyName": "F5E5ADD0.CloudNexus_cccrbn06xtbny",
+    "packageSid": "S-1-15-2-3433020842-554817489-3399288463-319791662-1927381203-1893402956-1697250880",
+    "storeId": "9NCM3VPR4CKM",
+    "storeUrl": "https://apps.microsoft.com/detail/9NCM3VPR4CKM",
+    "storeProtocolLink": "ms-windows-store://pdp/?productid=9NCM3VPR4CKM",
+    "msaAppId": "20ab5ca1-c1b5-4bf6-9019-0d29f2bef6de"
+  },
   "storeListing": {
     "categories": ["开发者工具", "实用工具"],
     "keywords": [

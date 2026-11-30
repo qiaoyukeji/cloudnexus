@@ -18,6 +18,12 @@
 多云对象存储管理桌面客户端。开源仓库与问题追踪：
 <https://github.com/qiaoyukeji/cloudnexus>
 
+在 Microsoft Store 上架的版本，发布者显示名为**查文文**，包身份为
+`F5E5ADD0.CloudNexus`（包家族名 `F5E5ADD0.CloudNexus_cccrbn06xtbny`），
+商店页面：<https://apps.microsoft.com/detail/9NCM3VPR4CKM>。
+商店版与独立分发版共用同一份开源代码，**由同一主体开发维护**，
+本政策对两个版本同时适用。
+
 ## 二、我们收集什么信息
 
 **我们不收集、不上传、不共享任何用户数据。**
