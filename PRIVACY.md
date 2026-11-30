@@ -14,7 +14,7 @@
 
 ## 一、我们是谁
 
-云枢 CloudNexus（以下简称「本应用」）由 qiaoyukeji 开发并维护，是一个开源的
+云枢 CloudNexus（以下简称「本应用」）由 查文文 开发并维护，是一个开源的
 多云对象存储管理桌面客户端。开源仓库与问题追踪：
 <https://github.com/qiaoyukeji/cloudnexus>
 
@@ -147,4 +147,4 @@ Microsoft Store（MSIX）版的路径不同：包容器会把用户数据重定�
 
 ---
 
-*云枢 CloudNexus · Copyright © 2026 qiaoyukeji · MIT License*
+*云枢 CloudNexus · Copyright © 2026 查文文 · MIT License*

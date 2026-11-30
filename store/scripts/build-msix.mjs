@@ -609,7 +609,7 @@ function main() {
   const macros = {
     identityName: cfg.identityName,
     publisher: cfg.publisher,
-    publisherDisplayName: cfg.publisherDisplayName || 'qiaoyukeji',
+    publisherDisplayName: cfg.publisherDisplayName || '查文文',
     version,
     applicationId: cfg.applicationId || cfg.identityName,
     displayName: cfg.displayName || pkg.description,
