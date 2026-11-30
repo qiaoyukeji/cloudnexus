@@ -2,10 +2,9 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { call, fmtSpeed, subscribe } from '../api'
-import { store } from '../store'
+import { APP_NAME, APP_NAME_EN, store } from '../store'
 
 const tasks = ref<Array<{ id: string; status: string; speedBps?: number }>>([])
-const version = ref('')
 /**
  * 聚合速度：transfer_tasks 表未持久化 speedBps，任务列表里该字段恒为空。
  * 这里在渲染层维护「任务 → 实时速度」映射，由进度事件驱动。
@@ -22,7 +21,6 @@ const speed = computed(() => Object.values(speeds).reduce((s, v) => s + v, 0))
 
 onMounted(async () => {
   void load()
-  version.value = await call<string>('app:version')
   window.setInterval(() => void load(), 2000)
   subscribe('task:progress', (p) => {
     const ev = p as { taskId?: string; speedBps?: number }
@@ -54,7 +52,7 @@ onMounted(async () => {
     <div class="u-flex-1" />
     <span class="sb-item sub">凭据 DPAPI 加密 · 直连厂商 API 无中转</span>
     <span class="sb-sep" />
-    <span class="sb-item sub">云枢 CloudNexus v{{ version }}</span>
+    <span class="sb-item sub">{{ APP_NAME }} {{ APP_NAME_EN }} v{{ store.version }}</span>
   </div>
 </template>
 

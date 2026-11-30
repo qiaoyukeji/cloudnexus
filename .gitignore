@@ -7,4 +7,6 @@ tmp-dom.json
 .DS_Store
 tests/**/*.local.*
 *.local.json
-scripts/
+# 构建脚本目录需要纳入版本管理（打包脚本随代码走），仅忽略其临时产物
+scripts/*.local.*
+scripts/.cache/
