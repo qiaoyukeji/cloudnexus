@@ -1,7 +1,7 @@
 // 首次启动功能导览页（需求：进入后第一个板块为功能介绍，让新用户了解功能与支持平台）
 <script setup lang="ts">
 import { Cpu, FolderChecked, Lock, Refresh, Sort, UploadFilled } from '@element-plus/icons-vue'
-import { APP_NAME, APP_NAME_EN, REPO_URL, GITEE_URL, enterWorkspace, openExternal, store } from '../store'
+import { APP_NAME, APP_NAME_EN, COPYRIGHT_SHORT, FEEDBACK_EMAIL, FEEDBACK_MAILTO, REPO_URL, GITEE_URL, enterWorkspace, openExternal, store } from '../store'
 import { call } from '../api'
 
 const features = [
@@ -58,6 +58,16 @@ async function start(): Promise<void> {
         <a class="ext-link" @click="openExternal(REPO_URL)">GitHub ↗</a>
         <span style="margin: 0 6px">·</span>
         <a class="ext-link" @click="openExternal(GITEE_URL)">Gitee ↗</a>
+      </div>
+
+      <div
+        style="display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 11px"
+        class="sub-text"
+      >
+        <span>{{ COPYRIGHT_SHORT }}</span>
+        <span style="margin: 0 6px">·</span>
+        <span>问题反馈：</span>
+        <a class="ext-link" @click="openExternal(FEEDBACK_MAILTO)">{{ FEEDBACK_EMAIL }}</a>
       </div>
     </div>
   </div>

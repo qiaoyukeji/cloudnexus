@@ -1,8 +1,14 @@
 appId: com.internal.cloud-store-agg
 productName: 云枢
-copyright: 云枢 CloudNexus · 内部工具
+# 写入 exe 文件属性（Windows「属性 → 详细信息」中可见）
+copyright: Copyright © 2026 qiaoyukeji
 directories:
   output: dist
+# 窗口图标与托盘图标走 nativeImage 的原生图像解码器，读不了 asar 内的虚拟路径，
+# 因此把图标额外复制一份到 resources/ 下（asar 外）供运行时读取。
+extraResources:
+  - from: build/icon.png
+    to: icon.png
 files:
   - out/**
   - package.json

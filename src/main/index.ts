@@ -15,7 +15,9 @@ import { SyncWatcher } from './core/sync/watcher'
 import { registerIpc, applyProxySettings } from './ipc'
 import { invalidateAllDrivers } from './core/drivers/registry'
 import { isSafeExternalUrl } from '@shared/urlPolicy'
-import { APP_NAME, APP_NAME_EN, appTitle } from '@shared/appInfo'
+import { APP_ID, APP_NAME, APP_NAME_EN, appTitle } from '@shared/appInfo'
+import { createTray, destroyTray, showWindow } from './core/tray'
+import { appIconPath } from './core/appIcon'
 import { initLogger, logger } from './core/logging/logger'
 import { errText } from './core/drivers/util'
 
@@ -30,12 +32,20 @@ process.on('unhandledRejection', (reason) => {
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
+} else {
+  // 托盘常驻后，用户再次双击 exe 应唤醒已有实例（显示窗口），而不是静默退出
+  app.on('second-instance', () => {
+    showWindow(win)
+  })
 }
+
+/** 是否正在退出程序（区分「关闭到托盘」与「真正退出」） */
+let appQuitting = false
 
 let win: BrowserWindow | null = null
 
 function createWindow(): void {
-  const iconPath = join(app.getAppPath(), 'build', 'icon.png')
+  const iconPath = appIconPath()
   win = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -54,6 +64,15 @@ function createWindow(): void {
 
   win.on('ready-to-show', () => win?.show())
 
+  // 关闭到托盘：定时同步调度器与目录监听需在窗口关闭后继续运行，
+  // 因此默认只隐藏窗口；真正退出走托盘菜单（或设置里关掉本行为）。
+  win.on('close', (e) => {
+    if (!appQuitting && getSettings().closeToTray) {
+      e.preventDefault()
+      win?.hide()
+    }
+  })
+
   // 外部链接走系统浏览器：复用与 app:openExternal 同一套策略（仅 http/https，拒绝内网地址）
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isSafeExternalUrl(url)) void shell.openExternal(url)
@@ -68,6 +87,8 @@ function createWindow(): void {
 }
 
 app.whenReady().then(async () => {
+  // Windows 任务栏分组与托盘图标归属（开发态 exe 缺该标识，不设置会显示为 electron.exe）
+  app.setAppUserModelId(APP_ID)
   // 初始化本地存储（需求 7.6.2：账号配置本地存储）
   initDb(app.getPath('userData'))
   // 文件日志（审计 P1-15）：与 logLevel 设置打通
@@ -113,9 +134,29 @@ app.whenReady().then(async () => {
 
   createWindow()
 
+  // 系统托盘（Windows 右下角通知区域）：常驻图标 + 显示/隐藏、关于、问题反馈、退出
+  createTray(
+    () => win,
+    {
+      onAbout: () => {
+        showWindow(win)
+        win?.webContents.send('app:tray-about')
+      },
+      onQuit: () => {
+        appQuitting = true
+        app.quit()
+      }
+    }
+  )
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+app.on('before-quit', () => {
+  appQuitting = true
+  destroyTray()
 })
 
 app.on('window-all-closed', () => {

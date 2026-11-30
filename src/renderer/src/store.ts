@@ -1,12 +1,19 @@
 // 跨组件共享状态（Vue reactive）
 import { reactive } from 'vue'
 import { DEFAULT_SETTINGS, type AppSettings, type ObjectMeta, type TransferTask } from '@shared/types'
-import { APP_NAME, APP_NAME_EN } from '@shared/appInfo'
+import {
+  APP_NAME,
+  APP_NAME_EN,
+  COPYRIGHT,
+  COPYRIGHT_SHORT,
+  FEEDBACK_EMAIL,
+  FEEDBACK_MAILTO
+} from '@shared/appInfo'
 
 export type ViewKey = 'welcome' | 'overview' | 'files' | 'sync' | 'settings'
 
-// APP_NAME / APP_NAME_EN 统一由 @shared/appInfo 提供，此处转出以保持既有导入路径可用
-export { APP_NAME, APP_NAME_EN }
+// 应用标识统一由 @shared/appInfo 提供，此处转出以保持既有导入路径可用
+export { APP_NAME, APP_NAME_EN, COPYRIGHT, COPYRIGHT_SHORT, FEEDBACK_EMAIL, FEEDBACK_MAILTO }
 /** 仓库地址（双托管：GitHub + Gitee，内容保持一致） */
 export const REPO_URL = 'https://github.com/qiaoyukeji/cloudnexus'
 export const GITEE_URL = 'https://gitee.com/qiaoyukeji/cloudnexus'

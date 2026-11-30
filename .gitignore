@@ -10,3 +10,5 @@ tests/**/*.local.*
 # 构建脚本目录需要纳入版本管理（打包脚本随代码走），仅忽略其临时产物
 scripts/*.local.*
 scripts/.cache/
+# electron-vite build 生成的临时配置文件（每次构建一个新文件名）
+electron.vite.config.ts.*.mjs

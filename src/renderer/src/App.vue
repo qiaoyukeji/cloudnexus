@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
 import type { Component } from 'vue'
 import { store, applyTheme, enterWorkspace } from './store'
-import { call } from './api'
+import { call, subscribe } from './api'
 import OverviewView from './views/OverviewView.vue'
 import FilesView from './views/FilesView.vue'
 import SyncView from './views/SyncView.vue'
@@ -47,6 +48,18 @@ async function toggleTheme(): Promise<void> {
     applyTheme(next)
   }
 }
+
+// 托盘菜单「关于」→ 打开关于对话框（托盘常驻时主窗口可能处于隐藏状态）
+let offTrayAbout: (() => void) | null = null
+onMounted(() => {
+  offTrayAbout = subscribe('app:tray-about', () => {
+    store.aboutOpen = true
+  })
+})
+onUnmounted(() => {
+  offTrayAbout?.()
+  offTrayAbout = null
+})
 </script>
 
 <template>

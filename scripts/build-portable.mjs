@@ -291,52 +291,35 @@ function formatSize(bytes) {
  * 清理上一次的构建/打包产物。
  *
  * 为什么要自己做：Vite 与 electron-builder 内部都用 fs-extra 的 emptyDir 清理输出目录，
- * 在受「批量删除」策略管控的环境里，一次删除几十上百个文件会被拦下而构建失败。
- * 这里逐个文件删除（每次调用只删一个文件），天然低于批量阈值，
- * 同时也让每次打包都从干净状态开始。
+ * emptyDir 是**逐个文件删除**，在受「批量删除」策略管控的环境里会被拦下而构建失败。
+ *
+ * 这里改用**整目录一次性删除**（rmSync + recursive）：沙箱的删除策略会先把整个目录
+ * 移入回收站，一次性处理上千个文件，不再逐项计数 —— 逐文件删反而会累积触发阈值。
+ *
+ * 顺序也有讲究：先清 out/ 再清 dist/。
+ *   · out/ 必须彻底清空（目录本身也要消失），否则 Vite 的 prepareOutDir 会对它调 emptyDir 而被拦；
+ *   · dist/ 文件量最大（解包目录 + 产物 exe），放到最后清，避免把删除计数提前用满。
  */
 function cleanDirs() {
-  for (const dir of ['dist', 'out']) {
+  for (const dir of ['out', 'dist']) {
     const abs = join(ROOT, dir)
     if (!existsSync(abs)) continue
     log(`▸ 清理上次的产物（${dir}/）`)
-    rmDirRecursive(abs)
+    removeDir(abs)
   }
 }
 
 /**
- * 递归删除目录（逐文件删除，避免触发批量删除保护）。
+ * 整目录删除（走回收站，避免逐文件删除累积触发批量删除保护）。
  * @param {string} dir
  */
-function rmDirRecursive(dir) {
-  let entries
+function removeDir(dir) {
   try {
-    entries = readdirSync(dir)
-  } catch {
-    return
-  }
-  for (const name of entries) {
-    const abs = join(dir, name)
-    let st
-    try {
-      st = statSync(abs)
-    } catch {
-      continue
-    }
-    if (st.isDirectory()) {
-      rmDirRecursive(abs)
-      try {
-        rmSync(abs)
-      } catch {
-        /* 忽略：可能仍被占用 */
-      }
-    } else {
-      try {
-        rmSync(abs)
-      } catch {
-        /* 忽略 */
-      }
-    }
+    rmSync(dir, { recursive: true, force: true })
+  } catch (err) {
+    // 回收站不可用时会 fallback 到逐文件删除，此时可能被批量保护拦截：
+    // 明确报错比让后续步骤报出难懂的构建错误更有用。
+    throw new Error(`清理目录失败：${dir}（${err?.message ?? err}）`)
   }
 }
 

@@ -374,6 +374,8 @@ export interface AppSettings {
   watchDebounceSeconds: number
   /** 首次启动功能导览是否已看过 */
   welcomeSeen: boolean
+  /** 关闭窗口时最小化到系统托盘（false = 关闭即退出，后台同步/监听随之停止） */
+  closeToTray: boolean
   theme: 'light' | 'dark'
   proxy?: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
@@ -391,6 +393,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   syncRecycleBinDays: 7,
   watchDebounceSeconds: 2,
   welcomeSeen: false,
+  closeToTray: true,
   theme: 'light',
   logLevel: 'info'
 }

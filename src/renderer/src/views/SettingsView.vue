@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { FolderOpened, Upload, Download, Cpu, Refresh, Monitor, Key, Setting } from '@element-plus/icons-vue'
 import { call, fmtSize, fmtTime } from '../api'
 import { DEFAULT_SETTINGS, type AppSettings, type RecycleEntry } from '@shared/types'
+import { COPYRIGHT_SHORT, FEEDBACK_EMAIL, FEEDBACK_MAILTO, openExternal } from '../store'
 
 const form = reactive<AppSettings>({ ...DEFAULT_SETTINGS })
 const formRef = ref()
@@ -198,6 +199,20 @@ async function doTransfer(): Promise<void> {
           </el-form-item>
         </div>
       </div>
+
+      <!-- 系统与托盘 -->
+      <div class="form-card">
+        <div class="form-card-hd"><span class="ico"><el-icon><Setting /></el-icon></span>系统与托盘</div>
+        <div class="form-card-body">
+          <el-form-item label="关闭窗口时最小化到托盘">
+            <el-switch v-model="form.closeToTray" />
+            <span class="sub-text" style="margin-left: 10px; line-height: 1.5">
+              开启后点「关闭」只隐藏到 Windows 右下角通知区域（托盘），定时同步与文件监听继续运行；
+              从托盘菜单「退出」才真正结束程序。关闭本项则恢复为「关窗口即退出」。
+            </span>
+          </el-form-item>
+        </div>
+      </div>
     </el-form>
 
     <div class="note-bar" style="margin: 4px 0 12px">
@@ -206,6 +221,11 @@ async function doTransfer(): Promise<void> {
         安全说明：所有请求直连厂商存储 API，无中转服务；凭据经 Windows DPAPI（CurrentUser）加密落盘；
         日志与错误信息不含明文 AK/SK。同步删除的本地文件默认暂存回收站，可手动恢复。
       </span>
+    </div>
+
+    <div class="sub-text" style="font-size: 11px; margin-bottom: 12px">
+      {{ COPYRIGHT_SHORT }} · 问题反馈：
+      <a class="ext-link" @click="openExternal(FEEDBACK_MAILTO)">{{ FEEDBACK_EMAIL }}</a>
     </div>
 
     <!-- 账号迁移 -->

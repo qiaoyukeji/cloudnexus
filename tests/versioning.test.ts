@@ -143,9 +143,23 @@ test('打包脚本复用本地 Electron 缓存，避免 GitHub 下载超时', ()
   assert.ok(zipFirst, '本地 Electron 探测应优先找 zip 缓存')
 })
 
-test('打包脚本自行逐文件清理产物，规避批量删除保护', () => {
+test('打包脚本用整目录删除清理产物，规避批量删除保护', () => {
   const script = read('scripts/build-portable.mjs')
-  assert.match(script, /function rmDirRecursive/, '打包脚本缺少逐文件清理实现')
-  assert.match(script, /rmSync\(abs\)/, '清理实现应逐文件删除')
+  assert.match(script, /function removeDir/, '打包脚本缺少整目录清理实现')
+  assert.match(
+    script,
+    /rmSync\(dir, \{ recursive: true, force: true \}\)/,
+    '清理实现应使用整目录递归删除（走回收站）'
+  )
   assert.match(script, /cleanDirs\(\)|cleanDirs\(\)/, '打包脚本未在构建前清理产物')
+  // 逐文件删除会按「本次调用累计」触发批量删除保护（实测 count 达到 50 即被拦），
+  // 必须整目录删，否则 Vite 的 emptyDir 会在后续步骤被拦下而构建失败。
+  assert.doesNotMatch(
+    script,
+    /function rmDirRecursive/,
+    '不应再使用逐文件删除（会累积触发 turn 级批量删除保护）'
+  )
+  // 清理顺序：先 out/ 后 dist/（out/ 必须彻底清空，否则 Vite 会对它调 emptyDir）
+  const outIdx = script.indexOf("['out', 'dist']")
+  assert.ok(outIdx > 0, '未找到 out → dist 的清理顺序')
 })

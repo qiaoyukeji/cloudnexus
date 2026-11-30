@@ -75,3 +75,28 @@ const CHANNEL_SET: ReadonlySet<string> = new Set(IPC_CHANNELS)
 export function isAllowedChannel(channel: string): boolean {
   return CHANNEL_SET.has(channel)
 }
+
+/**
+ * 主进程 → 渲染层 的事件通道白名单。
+ *
+ * 与 IPC_CHANNELS 分开：invoke 是「渲染层请求主进程」，事件是「主进程推送渲染层」，
+ * 方向相反，不能混在一张表里。preload 的 on 只放行此表内的通道，
+ * 避免渲染层被注入后订阅到任意通道。
+ */
+export const IPC_EVENTS = [
+  'task:progress',
+  'task:update',
+  'sync:done',
+  'sync:error',
+  // 托盘菜单「关于」→ 通知渲染层打开关于对话框
+  'app:tray-about'
+] as const
+
+export type IpcEvent = (typeof IPC_EVENTS)[number]
+
+const EVENT_SET: ReadonlySet<string> = new Set(IPC_EVENTS)
+
+/** 是否为已登记的事件通道 */
+export function isAllowedEvent(channel: string): boolean {
+  return EVENT_SET.has(channel)
+}
