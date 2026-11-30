@@ -15,6 +15,7 @@ import { SyncWatcher } from './core/sync/watcher'
 import { registerIpc, applyProxySettings } from './ipc'
 import { invalidateAllDrivers } from './core/drivers/registry'
 import { isSafeExternalUrl } from '@shared/urlPolicy'
+import { APP_NAME, APP_NAME_EN, appTitle } from '@shared/appInfo'
 import { initLogger, logger } from './core/logging/logger'
 import { errText } from './core/drivers/util'
 
@@ -40,7 +41,7 @@ function createWindow(): void {
     height: 820,
     minWidth: 980,
     minHeight: 640,
-    title: '云枢 CloudNexus — 多云对象存储管理客户端',
+    title: appTitle(app.getVersion()),
     icon: existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {
@@ -71,7 +72,10 @@ app.whenReady().then(async () => {
   initDb(app.getPath('userData'))
   // 文件日志（审计 P1-15）：与 logLevel 设置打通
   initLogger(join(app.getPath('userData'), 'logs'), getSettings().logLevel)
-  logger.info('main', `云枢 CloudNexus 启动（Electron ${process.versions.electron} / Node ${process.versions.node}）`)
+  logger.info(
+    'main',
+    `${APP_NAME} ${APP_NAME_EN} v${app.getVersion()} 启动（Electron ${process.versions.electron} / Node ${process.versions.node}）`
+  )
   // 预热凭据缓存：safeStorage 异步解密须在 app ready 后进行，
   // 解密结果常驻内存，供驱动创建等同步路径直接读取
   await preloadCredentials()

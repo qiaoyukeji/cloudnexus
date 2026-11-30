@@ -6,9 +6,19 @@ directories:
 files:
   - out/**
   - package.json
+  # 主进程按 app.getAppPath()/build/icon.png 取窗口图标，缺了会导致窗口无图标
+  # （build 目录默认被 electron-builder 排除，此处显式重新纳入）
+  - build/icon.png
+  # 注意：生产依赖（ali-oss / aws-sdk / cos / qiniu）由 electron-builder 独立收集，
+  # 不需要（也不应该）在 files 里显式写 node_modules/** —— 那会把 devDependencies
+  # 一并打包，体积暴涨。
 win:
   target:
+    # nsis：标准安装包（可改安装目录）
     - target: nsis
+      arch: [x64]
+    # portable：单文件免安装 exe（双击即用，无需安装）
+    - target: portable
       arch: [x64]
   icon: build/icon.ico
 nsis:
@@ -16,4 +26,12 @@ nsis:
   allowToChangeInstallationDirectory: true
   language: '2052'
   artifactName: ${productName}-Setup-${version}.${ext}
+portable:
+  # 便携版单文件 exe：解压到临时目录运行，不写注册表、不需要安装
+  artifactName: ${productName}-${version}-便携版.${ext}
+  # 解压目录名。注意：此字段不会做 ${...} 宏展开（NSIS 拿到的必须是字面值），
+  # 因此实际值由 scripts/build-portable.mjs 在运行时按版本号展开后传入。
+  unpackDirName: cloudnexus
 npmRebuild: false
+# 本项目无原生模块（数据库用 Node 内置 node:sqlite），跳过 rebuild 可显著缩短打包时间
+asar: true

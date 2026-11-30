@@ -6,7 +6,9 @@
 >
 > 使用文档见 [docs/使用文档.md](docs/使用文档.md)；技术实现见 [docs/技术实现文档.md](docs/技术实现文档.md)。
 
-**当前版本 v0.2.0** · 应用名「云枢 CloudNexus」（枢 = 聚合枢纽），图标为云形 + 四厂商色圆点。
+**当前版本 v0.3.0** · 应用名「云枢 CloudNexus」（枢 = 聚合枢纽），图标为云形 + 四厂商色圆点。
+
+> 版本号以 `package.json` 的 `version` 字段为唯一来源。执行 `node scripts/build-portable.mjs` 时会自动同步到本文档与使用文档；手动升版请用 `node scripts/build-portable.mjs --bump patch|minor|major`。
 
 ## 代码仓库
 
@@ -48,12 +50,25 @@ npx electron .     # 运行生产构建
 npm run dist       # NSIS 安装包（dist/）
 ```
 
+### 便携版单文件 exe（免安装）
+
+```bash
+npm run dist:portable            # 按当前版本打包
+node scripts/build-portable.mjs --bump patch   # 升版本号 → 同步文档 → 编译 → 打包
+node scripts/build-portable.mjs --bump minor
+node scripts/build-portable.mjs --bump major
+```
+
+产出 `dist/云枢-<版本>-便携版.exe`：**单个 exe 文件，双击即用，无需安装**（NSIS 自解压封装，运行时不写注册表、不落安装目录）。
+
+版本号以 `package.json` 的 `version` 为唯一来源。脚本会把它同步到窗口标题、页面标题、状态栏、关于对话框、总览页，以及 README / 使用文档 / 技术实现文档——**代码与文档永远不会版本号打架**。
+
 > 中国大陆网络若 Electron 二进制下载失败：设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 后重装。
 
 ## 质量基线
 
 - `npm run typecheck`：主进程 tsc + 渲染层 vue-tsc 双端严格类型检查
-- `npm test`：69 个单元测试（三方对比 / 过滤规则 / qetag / CRC64-XZ 向量 / 账号包加密 / **分页游标透传** / **下载续传基准** / **七牛时间戳量纲** / **IPC 通道白名单** / **日志脱敏** / **限速器令牌桶** / **超时兜底** / **异步扫描排除规则** / **冲突副本命名**）
+- `npm test`：102 个单元测试（三方对比 / 过滤规则 / qetag / CRC64-XZ 向量 / 账号包加密 / **分页游标透传** / **下载续传基准** / **七牛时间戳量纲** / **IPC 通道白名单** / **日志脱敏** / **限速器令牌桶** / **超时兜底** / **异步扫描排除规则** / **冲突副本命名** / **OSS 响应头读取** / **七牛下载签名** / **版本号单一来源**）
 - 应用启动冒烟：窗口、数据库迁移、调度器/监听器加载无报错
 
 ## 技术栈与 UI 风格
