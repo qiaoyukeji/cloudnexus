@@ -64,7 +64,11 @@ export const IPC_CHANNELS = [
   'app:openPath',
   'app:getRecycleDir',
   'app:version',
-  'app:openExternal'
+  'app:openExternal',
+  // 运行环境信息（Microsoft Store / 独立分发）与本地数据管理
+  'app:runtimeInfo',
+  'app:openUserData',
+  'app:clearLocalData'
 ] as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[number]

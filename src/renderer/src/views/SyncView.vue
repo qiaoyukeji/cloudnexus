@@ -267,7 +267,7 @@ onMounted(async () => {
           </el-tooltip>
           <el-button size="small" text :icon="Edit" @click="openDialog(row)">编辑</el-button>
           <el-button size="small" text :icon="Document" @click="showLogs(row)">日志</el-button>
-          <el-button size="small" text type="danger" :icon="Delete" @click="remove(row)" />
+          <el-button size="small" text type="danger" :icon="Delete" aria-label="删除同步任务" @click="remove(row)" />
         </div>
       </div>
 

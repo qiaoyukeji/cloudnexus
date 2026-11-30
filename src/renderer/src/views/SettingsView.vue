@@ -2,10 +2,29 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { FolderOpened, Upload, Download, Cpu, Refresh, Monitor, Key, Setting } from '@element-plus/icons-vue'
+import {
+  FolderOpened,
+  Upload,
+  Download,
+  Cpu,
+  Refresh,
+  Monitor,
+  Key,
+  Setting,
+  Document,
+  Delete
+} from '@element-plus/icons-vue'
 import { call, fmtSize, fmtTime } from '../api'
 import { DEFAULT_SETTINGS, type AppSettings, type RecycleEntry } from '@shared/types'
-import { COPYRIGHT_SHORT, FEEDBACK_EMAIL, FEEDBACK_MAILTO, openExternal } from '../store'
+import {
+  COPYRIGHT_SHORT,
+  FEEDBACK_EMAIL,
+  FEEDBACK_MAILTO,
+  PRIVACY_POLICY_URL,
+  SUPPORT_URL,
+  openExternal,
+  store
+} from '../store'
 
 const form = reactive<AppSettings>({ ...DEFAULT_SETTINGS })
 const formRef = ref()
@@ -71,6 +90,45 @@ async function clearAll(): Promise<void> {
 async function resetWelcome(): Promise<void> {
   await call('settings:set', { welcomeSeen: false })
   ElMessage.success('已重置：下次启动将显示功能导览')
+}
+
+// ---------- 隐私与数据（Microsoft Store 策略 10.2.7 彻底删除数据 / 10.5.1 隐私政策入口） ----------
+/** 打开应用数据目录（凭据、设置、日志、回收站都落在这里） */
+async function openUserData(): Promise<void> {
+  try {
+    const dir = await call<string>('app:openUserData')
+    ElMessage.success(`已打开数据目录：${dir}`)
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
+}
+
+/** 清除本机全部本地数据（不可恢复；不影响云端对象） */
+async function clearLocalData(): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      '将清除本机保存的全部数据：存储账号与凭据、偏好设置、传输与同步任务记录、同步回收站、应用日志。' +
+        '此操作不可恢复，也不会删除云端对象（云端内容请在文件视图或厂商控制台自行删除）。确定继续？',
+      '清除本地数据',
+      {
+        type: 'warning',
+        confirmButtonText: '清除全部本地数据',
+        confirmButtonClass: 'el-button--danger'
+      }
+    )
+  } catch {
+    return // 用户取消
+  }
+  try {
+    const res = await call<{ ok: boolean; removed: string[]; failed: string[] }>('app:clearLocalData')
+    if (res.ok) {
+      ElMessage.success('本地数据已全部清除，建议重启应用使界面完全复位')
+    } else {
+      ElMessage.warning(`部分项目清除失败：${res.failed.join('；')}`)
+    }
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
 }
 
 // ---------- 账号导出 / 导入（跨设备迁移） ----------
@@ -213,6 +271,40 @@ async function doTransfer(): Promise<void> {
           </el-form-item>
         </div>
       </div>
+
+      <!-- 隐私与数据 -->
+      <div class="form-card">
+        <div class="form-card-hd"><span class="ico"><el-icon><Document /></el-icon></span>隐私与数据</div>
+        <div class="form-card-body">
+          <el-form-item label="隐私政策">
+            <a class="ext-link" @click="openExternal(PRIVACY_POLICY_URL)">查看完整隐私政策 ↗</a>
+            <span class="sub-text u-ml-8">
+              应用直连厂商存储 API，无中转服务，不收集个人信息；凭据仅在本机以 Windows DPAPI 加密保存
+            </span>
+          </el-form-item>
+          <el-form-item label="问题反馈">
+            <a class="ext-link" @click="openExternal(SUPPORT_URL)">前往问题反馈页 ↗</a>
+          </el-form-item>
+          <el-form-item label="本地数据目录">
+            <el-button size="small" :icon="FolderOpened" @click="openUserData">打开数据目录</el-button>
+            <span class="sub-text u-ml-8" style="word-break: break-all">{{
+              store.runtime.userDataDir || '正在读取…'
+            }}</span>
+          </el-form-item>
+          <el-form-item label="清除本地数据">
+            <el-button size="small" type="danger" plain :icon="Delete" @click="clearLocalData">
+              清除全部本地数据
+            </el-button>
+            <span class="sub-text u-ml-8" style="line-height: 1.5">
+              {{
+                store.runtime.isStorePackage
+                  ? '从 Microsoft Store 卸载本应用时，系统会连同该目录一并清除；也可在此手动清除。'
+                  : '独立分发版的本地数据不会随卸载程序自动删除；卸载前请先清除，或手动删除上方目录。'
+              }}
+            </span>
+          </el-form-item>
+        </div>
+      </div>
     </el-form>
 
     <div class="note-bar" style="margin: 4px 0 12px">
@@ -226,6 +318,8 @@ async function doTransfer(): Promise<void> {
     <div class="sub-text" style="font-size: 11px; margin-bottom: 12px">
       {{ COPYRIGHT_SHORT }} · 问题反馈：
       <a class="ext-link" @click="openExternal(FEEDBACK_MAILTO)">{{ FEEDBACK_EMAIL }}</a>
+      · 隐私政策：
+      <a class="ext-link" @click="openExternal(PRIVACY_POLICY_URL)">查看 ↗</a>
     </div>
 
     <!-- 账号迁移 -->

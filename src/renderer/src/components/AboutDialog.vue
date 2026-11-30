@@ -8,8 +8,12 @@ import {
   COPYRIGHT,
   FEEDBACK_EMAIL,
   FEEDBACK_MAILTO,
+  LICENSE_NAME,
+  MIN_WINDOWS_LABEL,
+  PRIVACY_POLICY_URL,
   REPO_URL,
   GITEE_URL,
+  SUPPORT_URL,
   openExternal,
   store
 } from '../store'
@@ -45,8 +49,8 @@ async function copyFeedbackEmail(): Promise<void> {
         </div>
         <div style="margin-top: 8px; font-size: 12px">
           版本 <strong>v{{ store.version }}</strong>
-          <el-tag size="small" type="info" class="u-ml-8">内部工具</el-tag>
-          <el-tag size="small" type="info" style="margin-left: 4px">Windows 10/11 x64</el-tag>
+          <el-tag size="small" type="info" class="u-ml-8">开源 · {{ LICENSE_NAME }} 协议</el-tag>
+          <el-tag size="small" type="info" style="margin-left: 4px">{{ MIN_WINDOWS_LABEL }} · x64</el-tag>
         </div>
         <div style="margin-top: 10px; font-size: 12px">
           开源地址：
@@ -60,12 +64,19 @@ async function copyFeedbackEmail(): Promise<void> {
           问题反馈：
           <a class="ext-link" @click="openExternal(FEEDBACK_MAILTO)">{{ FEEDBACK_EMAIL }}</a>
           <el-button size="small" text @click="copyFeedbackEmail">复制</el-button>
+          <span style="margin: 0 6px">·</span>
+          <a class="ext-link" @click="openExternal(SUPPORT_URL)">问题反馈页 ↗</a>
+        </div>
+        <div style="margin-top: 8px; font-size: 12px">
+          隐私政策：
+          <a class="ext-link" @click="openExternal(PRIVACY_POLICY_URL)">查看隐私政策 ↗</a>
         </div>
         <div class="sub-text" style="margin-top: 10px; line-height: 1.6">
           第三方组件：Electron · Vue 3 · Element Plus · TypeScript · ali-oss · cos-nodejs-sdk-v5 ·
           @aws-sdk/client-s3 · chokidar · node:sqlite<br />
-          许可：MIT（仅限内部使用）<br />
-          {{ COPYRIGHT }}
+          许可：{{ LICENSE_NAME }} 协议（开源，可自由使用、修改与再分发）<br />
+          {{ COPYRIGHT }}<br />
+          分发渠道：{{ store.runtime.isStorePackage ? 'Microsoft Store' : '独立分发版' }}
         </div>
       </div>
     </div>

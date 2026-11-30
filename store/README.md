@@ -13,6 +13,7 @@
 store/
 ├── README.md              ← 你正在读的这份：总览与快速上手
 ├── store.config.json      ← 商店配置（包身份、描述、能力、关键词）
+├── store.config.schema.json ← 商店配置的 JSON Schema（字段约束）
 ├── manifest/
 │   └── AppxManifest.xml   ← MSIX 清单模板（宏由脚本替换）
 ├── assets/                ← 微软要求的全套图标（已生成，随仓库提交）
@@ -22,8 +23,9 @@ store/
 │   ├── toolchain.mjs      ← 工具链定位（Electron 缓存 / Windows SDK）
 │   └── png.mjs            ← 极简 PNG 编解码（无第三方依赖）
 ├── listing/               ← 商店页面文案
-│   ├── 应用描述.md         ←   名称、描述、类别、关键词、年龄分级
-│   ├── 隐私政策.md         ←   隐私政策全文（需部署为公开 URL）
+│   ├── 应用描述.md         ←   名称、描述、产品功能、类别、关键词、年龄分级
+│   ├── 审核说明.md         ←   认证说明（certification notes）填写内容
+│   ├── 隐私政策.md         ←   隐私政策提交指引（正文在仓库根目录 PRIVACY.md）
 │   ├── 截图规范.md         ←   截图尺寸要求与取图清单
 │   └── 更新说明.md         ←   每版提交注释模板
 └── docs/
@@ -54,7 +56,28 @@ node store/scripts/build-msix.mjs --build
 node store/scripts/build-msix.mjs --build
 ```
 
-### 本地安装测试（需证书）
+### 本地安装测试（自动自签）
+
+```bash
+node store/scripts/build-msix.mjs --build --selfsign
+```
+
+`--selfsign` 自动生成与清单 `Publisher` 主题一致的自签证书并签名，
+再把证书加入受信任的根证书颁发机构。
+
+> ⚠️ MSIX 侧载由 AppX 部署服务在**机器上下文**校验签名链，
+> 证书必须位于「**本地计算机** → 受信任的根证书颁发机构」，写入该库需要**管理员权限**。
+> 非管理员运行时脚本会退回到「当前用户」根证书库并明确提示安装会失败
+> （错误 `0x800B0109`）。用管理员 PowerShell 执行一次
+> `certutil -f -addstore Root <.cer>` 即可。
+
+安装：
+
+```powershell
+Add-AppxPackage -Path ".\云枢_CloudNexus-0.3.0.0.msix"
+```
+
+也可以用自己的证书：
 
 ```bash
 export MSIX_CERT_FILE=/path/to/cert.pfx
@@ -62,9 +85,8 @@ export MSIX_CERT_PASSWORD=***
 node store/scripts/build-msix.mjs --sign
 ```
 
-```powershell
-Add-AppxPackage -Path ".\云枢_CloudNexus-0.3.0.0.msix"   # 需管理员
-```
+> 提交 Microsoft Store **不需要**自备 CA 信任证书 —— 商店认证通过后会用自己的
+> 证书重签。自签仅用于本机安装验证。
 
 ---
 
@@ -93,6 +115,23 @@ Add-AppxPackage -Path ".\云枢_CloudNexus-0.3.0.0.msix"   # 需管理员
 `broadFileSystemAccess` 是给**沙箱化 UWP 应用**用的；本应用以全信任模式运行，
 已具备完整文件系统访问，声明它只会平白增加人工审核负担。
 
+### 包内入口用 ASCII 名
+
+electron-builder 产出的 exe 名取自 `productName`（当前为「云枢.exe」）。打包时
+脚本会把它改名写入包内的 `app/CloudNexus.exe`，清单写
+`Executable="app\CloudNexus.exe"`。中文名「云枢」只作为商店展示名出现在
+`DisplayName` —— 避免非 ASCII 路径在包容器中的兼容性问题。
+
+### MSIX 下不自定义 AUMID
+
+MSIX 包的身份由包清单生成 AUMID（`<包家族名>!<应用 ID>`）。微软明确规定
+「调用 `SetCurrentProcessExplicitAppUserModelID` 设置自己的 AUMID 的进程，
+只能使用包模型环境为其生成的 AUMID，无法定义自定义 AUMID」。
+
+因此应用在 `src/main/core/runtime.ts` 里用 Electron 的 `process.windowsStore`
+判定运行环境，MSIX 下自动跳过 `app.setAppUserModelId()`；独立分发版仍照常设置
+（否则任务栏会显示为 electron.exe）。
+
 ### 离线可打包
 
 默认的 electron-builder 会从 GitHub 下载 Electron（151MB）与
@@ -112,20 +151,54 @@ Electron 自带 55 个语言包共约 49MB，脚本只保留 `en-US` / `zh-CN` /
 
 ---
 
-## 上架前必须知道的两件事
+## 上架前必须知道的几件事
 
 **① 包身份必须与合作伙伴中心预留的完全一致**
 
 `store.config.json` 的 `identityName` 与 `publisher` 要**逐字符**复制自
 合作伙伴中心（产品标识页面），差一个字符都会被拒。
 
-默认填的 `qiaoyukeji.CloudNexus` / `CN=qiaoyukeji.CloudNexus` 是**占位值**，
-预留好真实身份后请回填。
+默认的 `publisher` 为 `CN=00000000-0000-0000-0000-000000000000`，是**全零占位
+GUID** —— 打包脚本会直接报错拦下，避免占位包被误传。预留好真实身份后请回填
+（本地调试可加 `--allow-placeholder` 跳过）。
 
 **② 隐私政策必须是可公开访问的 URL**
 
-`listing/隐私政策.md` 是源文件，需先发布到 GitHub Pages / Gitee Pages，
-再把 URL 填进 `store.config.json` 的 `storeListing.privacyPolicyUrl`。
+策略 10.5.1：桌面应用**始终**需要可公开访问的隐私政策地址，即使不收集任何
+个人信息。正式政策正文在仓库根目录的 [`PRIVACY.md`](../PRIVACY.md)，随开源仓库
+维护，公开地址：
+
+```
+https://github.com/qiaoyukeji/cloudnexus/blob/main/PRIVACY.md
+```
+
+该地址已填入 `store.config.json` 的 `storeListing.privacyPolicyUrl`。
+应用内「设置 → 隐私与数据」与「关于」对话框也提供该入口。
+
+**③ 声明的语言必须是真正本地化过的**
+
+应用当前只有**中文界面**，因此 `languages` 只有 `zh-CN`、清单 `<Resources>` 也只
+声明 `zh-CN`、商店页面只提交中文文案与截图。声明了未本地化的语言属于「元数据与
+实际不符」（策略 10.1.1），会被驳回。英文文案已备好，待完成英文本地化后启用。
+
+**④ 最低系统版本三处必须一致**
+
+Chromium 156（Electron 45 内核）已不支持 Windows 10 1809/1903/1909，
+最低为 **Windows 10 版本 22H2（10.0.19045.0）**。以下三处必须完全一致
+（策略 10.1.1 / 10.4.1）：
+
+| 位置 | 值 |
+|---|---|
+| 商店页面「系统要求」 | 10.0.19045.0 |
+| MSIX 清单 `MinVersion` | 10.0.19045.0 |
+| 应用内「支持平台」文案 | `src/shared/appInfo.ts` 的 `MIN_WINDOWS_BUILD` |
+
+**⑤ 认证说明（certification notes）是必填项**
+
+策略 10.3.1 要求应用可被测试；若需要登录凭据必须在认证说明中提供演示账户。
+本应用**无需登录**即可浏览全部界面，认证说明须写清「云端功能需审核方自备
+任意云存储账号」，否则容易被判为「无法测试」。内容见
+[`listing/审核说明.md`](listing/审核说明.md)。
 
 ---
 

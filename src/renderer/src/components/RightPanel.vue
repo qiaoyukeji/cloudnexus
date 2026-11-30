@@ -147,7 +147,7 @@ async function copy(text: string): Promise<void> {
       <el-descriptions :column="1" size="small" border label-width="76px">
         <el-descriptions-item label="Key">
           <span class="u-break">{{ obj.key }}</span>
-          <el-button size="small" text :icon="CopyIcon" title="复制 key" @click="copy(obj.key)" />
+          <el-button size="small" text :icon="CopyIcon" title="复制 key" aria-label="复制 key" @click="copy(obj.key)" />
         </el-descriptions-item>
         <el-descriptions-item label="Bucket">{{ obj.bucket }}</el-descriptions-item>
         <el-descriptions-item label="大小">{{ fmtSize(obj.size) }}</el-descriptions-item>
@@ -172,7 +172,7 @@ async function copy(text: string): Promise<void> {
             />
             <el-input v-if="customUrl" :model-value="customUrl" size="small" readonly>
               <template #append>
-                <el-button :icon="CopyIcon" title="复制自定义域名直链" @click="copy(customUrl)" />
+                <el-button :icon="CopyIcon" title="复制自定义域名直链" aria-label="复制自定义域名直链" @click="copy(customUrl)" />
               </template>
             </el-input>
             <div style="display: flex; gap: 6px; flex-wrap: wrap">
@@ -185,7 +185,7 @@ async function copy(text: string): Promise<void> {
             </div>
             <el-input v-if="fullUrl" :model-value="fullUrl" size="small" readonly>
               <template #append>
-                <el-button :icon="CopyIcon" title="复制签名外链" @click="copy(fullUrl)" />
+                <el-button :icon="CopyIcon" title="复制签名外链" aria-label="复制签名外链" @click="copy(fullUrl)" />
               </template>
             </el-input>
             <el-button size="small" type="primary" plain :icon="LinkIcon" @click="genUrl">

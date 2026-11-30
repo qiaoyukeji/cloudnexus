@@ -27,4 +27,18 @@ void call<string>('app:version')
   })
   .catch(() => {})
 
+// 运行环境：区分 Microsoft Store（MSIX）包与独立分发，用于「关于」「设置」如实说明
+// 数据存放位置与卸载行为（Microsoft Store 策略 10.2.7 / 10.5.1）
+void call<{
+  channel: 'microsoft-store' | 'standalone'
+  isStorePackage: boolean
+  userDataDir: string
+  electron: string
+  chrome: string
+}>('app:runtimeInfo')
+  .then((info) => {
+    store.runtime = info
+  })
+  .catch(() => {})
+
 createApp(App).use(ElementPlus, { locale: zhCn, size: 'small' }).mount('#root')

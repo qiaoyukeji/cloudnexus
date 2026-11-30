@@ -1,37 +1,34 @@
 {
   "$schema": "./store.config.schema.json",
   "identityName": "qiaoyukeji.CloudNexus",
-  "publisher": "CN=qiaoyukeji.CloudNexus",
+  "publisher": "CN=00000000-0000-0000-0000-000000000000",
   "publisherDisplayName": "qiaoyukeji",
   "applicationId": "CloudNexus",
   "displayName": "云枢 CloudNexus",
   "description": "多云对象存储聚合管理客户端，统一管理阿里云 OSS、腾讯云 COS、七牛 Kodo、又拍云 Upyun 的对象，支持浏览、上传、下载、预览与双向同步。",
   "backgroundColor": "#4B6EA9",
-  "minVersion": "10.0.17763.0",
-  "maxVersionTested": "10.0.19045.0",
-  "languages": ["zh-CN", "en-US"],
+  "minVersion": "10.0.19045.0",
+  "maxVersionTested": "10.0.26100.0",
+  "languages": ["zh-CN"],
   "capabilities": [
     "internetClient",
     "privateNetworkClientServer",
     "runFullTrust"
   ],
-  "executable": "云枢.exe",
+  "executable": "CloudNexus.exe",
   "storeListing": {
     "categories": ["开发者工具", "实用工具"],
     "keywords": [
       "对象存储",
       "云存储",
-      "OSS",
-      "COS",
-      "七牛云",
-      "又拍云",
+      "OSS客户端",
+      "COS客户端",
       "多云管理",
-      "同步",
-      "CloudNexus",
-      "Object Storage"
+      "文件同步",
+      "断点续传"
     ],
     "ageRating": "3+",
     "supportUrl": "https://github.com/qiaoyukeji/cloudnexus/issues",
-    "privacyPolicyUrl": ""
+    "privacyPolicyUrl": "https://github.com/qiaoyukeji/cloudnexus/blob/main/PRIVACY.md"
   }
 }

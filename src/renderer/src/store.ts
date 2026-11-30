@@ -7,13 +7,34 @@ import {
   COPYRIGHT,
   COPYRIGHT_SHORT,
   FEEDBACK_EMAIL,
-  FEEDBACK_MAILTO
+  FEEDBACK_MAILTO,
+  LICENSE_NAME,
+  MIN_WINDOWS_BUILD,
+  MIN_WINDOWS_LABEL,
+  PLATFORM_LABEL,
+  PRIVACY_POLICY_URL,
+  SUPPORTED_ARCH,
+  SUPPORT_URL
 } from '@shared/appInfo'
 
 export type ViewKey = 'welcome' | 'overview' | 'files' | 'sync' | 'settings'
 
 // 应用标识统一由 @shared/appInfo 提供，此处转出以保持既有导入路径可用
-export { APP_NAME, APP_NAME_EN, COPYRIGHT, COPYRIGHT_SHORT, FEEDBACK_EMAIL, FEEDBACK_MAILTO }
+export {
+  APP_NAME,
+  APP_NAME_EN,
+  COPYRIGHT,
+  COPYRIGHT_SHORT,
+  FEEDBACK_EMAIL,
+  FEEDBACK_MAILTO,
+  LICENSE_NAME,
+  MIN_WINDOWS_BUILD,
+  MIN_WINDOWS_LABEL,
+  PLATFORM_LABEL,
+  PRIVACY_POLICY_URL,
+  SUPPORTED_ARCH,
+  SUPPORT_URL
+}
 /** 仓库地址（双托管：GitHub + Gitee，内容保持一致） */
 export const REPO_URL = 'https://github.com/qiaoyukeji/cloudnexus'
 export const GITEE_URL = 'https://gitee.com/qiaoyukeji/cloudnexus'
@@ -38,6 +59,17 @@ export const store = reactive({
   currentBucket: '',
   /** 应用版本号（启动时从主进程 app:version 取得，唯一来源为 package.json） */
   version: '',
+  /** 运行环境信息（启动时从主进程 app:runtimeInfo 取得） */
+  runtime: {
+    /** 分发通道：microsoft-store = Microsoft Store（MSIX）包；standalone = 独立分发 */
+    channel: 'standalone' as 'microsoft-store' | 'standalone',
+    /** 是否运行在 Microsoft Store 包中 */
+    isStorePackage: false,
+    /** 应用数据目录（凭据 / 设置 / 日志 / 回收站） */
+    userDataDir: '',
+    electron: '',
+    chrome: ''
+  },
   aboutOpen: false
 })
 

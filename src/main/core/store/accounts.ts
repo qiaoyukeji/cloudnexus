@@ -154,6 +154,11 @@ export function deleteAccount(id: string): void {
   credCache.delete(id)
 }
 
+/** 清空内存凭据缓存（清除本地数据时调用，避免明文凭据继续驻留进程内存） */
+export function clearCredentialCache(): void {
+  credCache.clear()
+}
+
 export function getAccount(id: string): Account | undefined {
   const r = getDb().prepare('SELECT * FROM accounts WHERE id = ?').get(id) as unknown as
     | AccountRow

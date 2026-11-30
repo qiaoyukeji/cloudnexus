@@ -647,7 +647,7 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
           <span>存储账号</span>
           <span>
             <el-tooltip content="新增存储账号（阿里云OSS / 腾讯云COS / 七牛Kodo / 又拍云）" placement="bottom">
-              <el-button size="small" type="primary" :icon="Plus" @click="accountOpen = true; accountEditing = null" />
+              <el-button size="small" type="primary" :icon="Plus" aria-label="新增存储账号" @click="accountOpen = true; accountEditing = null" />
             </el-tooltip>
             <el-tooltip content="导出/导入账号（换电脑迁移，凭据口令加密）" placement="bottom">
               <el-button size="small" text @click="store.view = 'settings'">⇅</el-button>
@@ -674,10 +674,10 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
               @click.stop
             >
               <el-tooltip content="编辑账号（名称/分组/凭据）" placement="top">
-                <el-button size="small" text :icon="Edit" @click.stop="editAccountById(String(data.key).slice(4))" />
+                <el-button size="small" text :icon="Edit" aria-label="编辑账号" @click.stop="editAccountById(String(data.key).slice(4))" />
               </el-tooltip>
               <el-tooltip content="删除账号（同时清除凭据）" placement="top">
-                <el-button size="small" text type="danger" :icon="Delete" @click.stop="delAccountById(String(data.key).slice(4))" />
+                <el-button size="small" text type="danger" :icon="Delete" aria-label="删除账号" @click.stop="delAccountById(String(data.key).slice(4))" />
               </el-tooltip>
             </span>
           </span>
@@ -770,6 +770,7 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
             size="small"
             class="view-toggle"
             :class="{ 'view-toggle-active': viewMode === 'list' }"
+            aria-label="列表视图"
             @click="viewMode = 'list'"
           >
             <el-icon><List /></el-icon>
@@ -780,6 +781,7 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
             size="small"
             class="view-toggle"
             :class="{ 'view-toggle-active': viewMode === 'grid' }"
+            aria-label="网格视图"
             @click="viewMode = 'grid'"
           >
             <el-icon><Grid /></el-icon>
@@ -826,7 +828,7 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
         <el-button v-if="searchResults" size="small" text @click="clearSearch">清除</el-button>
         <span class="action-sep" />
         <el-tooltip content="刷新当前目录" placement="bottom">
-          <el-button size="small" :icon="Refresh" @click="refresh" />
+          <el-button size="small" :icon="Refresh" aria-label="刷新当前目录" @click="refresh" />
         </el-tooltip>
       </div>
 
@@ -862,16 +864,16 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
             <template #default="{ row }">
               <div v-if="!row.isDir" class="op-cell">
                 <el-tooltip content="预览（图片 / 文本）" placement="top">
-                  <el-button size="small" text :icon="View" @click.stop="openPreview(row.key)" />
+                  <el-button size="small" text :icon="View" aria-label="预览对象" @click.stop="openPreview(row.key)" />
                 </el-tooltip>
                 <el-tooltip content="生成临时外链（1 小时）" placement="top">
-                  <el-button size="small" text :icon="Link" @click.stop="genLink(row.key, 3600)" />
+                  <el-button size="small" text :icon="Link" aria-label="生成临时外链" @click.stop="genLink(row.key, 3600)" />
                 </el-tooltip>
                 <el-tooltip content="复制 / 移动（同桶）" placement="top">
-                  <el-button size="small" text :icon="CopyDocument" @click.stop="copyMove(row, 'copy')" />
+                  <el-button size="small" text :icon="CopyDocument" aria-label="复制或移动对象" @click.stop="copyMove(row, 'copy')" />
                 </el-tooltip>
                 <el-tooltip v-if="row.storageClass === 'Archive' || row.storageClass === 'DeepArchive'" content="归档恢复（异步取回）" placement="top">
-                  <el-button size="small" text :icon="Lightning" @click.stop="restoreArchive(row.key)" />
+                  <el-button size="small" text :icon="Lightning" aria-label="归档恢复" @click.stop="restoreArchive(row.key)" />
                 </el-tooltip>
               </div>
             </template>

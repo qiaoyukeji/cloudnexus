@@ -29,6 +29,8 @@ import {
   updateAccount
 } from './core/store/accounts'
 import { getSettings, updateSettings } from './core/store/settings'
+import { clearLocalData } from './core/store/dataControl'
+import { isStorePackage, runtimeChannel, userDataDir } from './core/runtime'
 import { setLogLevel } from './core/logging/logger'
 import type { DownloadManager } from './core/transfer/downloadManager'
 import type { UploadManager } from './core/transfer/uploadManager'
@@ -594,6 +596,31 @@ export function registerIpc(ctx: IpcContext): void {
   handle('app:getRecycleDir', () => ctx.recycleDir)
 
   handle('app:version', () => app.getVersion())
+
+  /**
+   * 运行环境信息（Microsoft Store 包 / 独立分发）+ 应用数据目录。
+   * 用于「关于」页与「设置」页如实说明数据存放位置与卸载行为（策略 10.2.7）。
+   */
+  handle('app:runtimeInfo', () => ({
+    channel: runtimeChannel(),
+    isStorePackage: isStorePackage(),
+    userDataDir: userDataDir(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome
+  }))
+
+  /** 打开应用数据目录（凭据、设置、日志、回收站都落在这里） */
+  handle('app:openUserData', () => {
+    const dir = userDataDir()
+    void shell.openPath(dir)
+    return dir
+  })
+
+  /**
+   * 清除本机全部本地数据（凭据 / 设置 / 任务记录 / 日志 / 回收站）。
+   * 对应策略 10.2.7「必须让用户能彻底卸载并删除数据」。
+   */
+  handle('app:clearLocalData', () => clearLocalData(userDataDir()))
 
   /** 打开外部链接（密钥管理页等官方 URL）：仅允许 http/https，拒绝内网/环回地址 */
   handle('app:openExternal', (p: { url: string }) => {

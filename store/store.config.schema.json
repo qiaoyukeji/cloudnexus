@@ -1,0 +1,111 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "store.config.schema.json",
+  "title": "Microsoft Store MSIX 打包配置",
+  "type": "object",
+  "required": [
+    "identityName",
+    "publisher",
+    "publisherDisplayName",
+    "applicationId",
+    "displayName",
+    "description",
+    "minVersion",
+    "maxVersionTested",
+    "languages",
+    "capabilities",
+    "executable",
+    "storeListing"
+  ],
+  "properties": {
+    "$schema": { "type": "string" },
+    "identityName": {
+      "type": "string",
+      "description": "包身份名，须与合作伙伴中心预留的「包/Identity/Name」逐字符一致",
+      "pattern": "^[A-Za-z0-9.-]{3,50}$"
+    },
+    "publisher": {
+      "type": "string",
+      "description": "发布者证书主题，须为合作伙伴中心分配的真实 GUID（不可用占位值）",
+      "pattern": "^CN=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "publisherDisplayName": { "type": "string", "minLength": 1 },
+    "applicationId": {
+      "type": "string",
+      "description": "应用 ID（清单 Applications/Application/@Id），字母数字与点号组合",
+      "pattern": "^[A-Za-z0-9.-]{1,50}$"
+    },
+    "displayName": {
+      "type": "string",
+      "description": "商店展示名",
+      "maxLength": 50
+    },
+    "description": {
+      "type": "string",
+      "description": "清单 Description 与 VisualElements/Description",
+      "maxLength": 2048
+    },
+    "backgroundColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+    "minVersion": {
+      "type": "string",
+      "description": "最低系统版本，须与应用内文案一致（Chromium 156 要求 Windows 10 19045+）",
+      "pattern": "^10\\.0\\.\\d{5}\\.\\d+$"
+    },
+    "maxVersionTested": {
+      "type": "string",
+      "description": "已测试的最高系统版本",
+      "pattern": "^10\\.0\\.\\d{5}\\.\\d+$"
+    },
+    "languages": {
+      "type": "array",
+      "description": "应用实际提供本地化的语言；未完成本地化的语言不得声明",
+      "minItems": 1,
+      "items": { "type": "string", "enum": ["zh-CN", "en-US"] }
+    },
+    "capabilities": {
+      "type": "array",
+      "description": "能力声明，只允许实际使用的能力",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "enum": [
+          "internetClient",
+          "privateNetworkClientServer",
+          "internetClientServer",
+          "runFullTrust",
+          "broadFileSystemAccess"
+        ]
+      }
+    },
+    "executable": {
+      "type": "string",
+      "description": "包内入口可执行文件名，须为 ASCII（避免非 ASCII 路径在包容器中的兼容性问题）",
+      "pattern": "^[A-Za-z0-9._-]+\\.exe$"
+    },
+    "storeListing": {
+      "type": "object",
+      "required": ["categories", "keywords", "ageRating", "supportUrl", "privacyPolicyUrl"],
+      "properties": {
+        "categories": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        },
+        "keywords": {
+          "type": "array",
+          "description": "搜索词，微软商店策略 10.1.3 上限 7 个唯一术语",
+          "minItems": 1,
+          "maxItems": 7,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "ageRating": { "type": "string" },
+        "supportUrl": { "type": "string", "pattern": "^https://" },
+        "privacyPolicyUrl": {
+          "type": "string",
+          "description": "策略 10.5.1：Win32/桌面桥接类应用始终需要可公开访问的隐私政策地址",
+          "pattern": "^https://"
+        }
+      }
+    }
+  }
+}

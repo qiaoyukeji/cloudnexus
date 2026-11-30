@@ -15,16 +15,21 @@ test('store 目录包含上架所需的全部子目录与关键文件', () => {
   const required = [
     'store/README.md',
     'store/store.config.json',
+    'store/store.config.schema.json',
     'store/manifest/AppxManifest.xml',
     'store/scripts/build-msix.mjs',
     'store/scripts/generate-assets.mjs',
     'store/scripts/toolchain.mjs',
     'store/scripts/png.mjs',
     'store/listing/应用描述.md',
+    'store/listing/审核说明.md',
     'store/listing/隐私政策.md',
     'store/listing/截图规范.md',
     'store/listing/更新说明.md',
-    'store/docs/上架清单.md'
+    'store/docs/上架清单.md',
+    // 隐私政策正文在仓库根目录：随开源仓库维护，可公开访问，
+    // 因此它本身就是微软商店要求的「可公开访问的隐私政策地址」
+    'PRIVACY.md'
   ]
   for (const f of required) {
     assert.ok(exists(f), `缺少上架材料：${f}`)
@@ -201,8 +206,15 @@ test('商店页面文案与隐私政策齐备', () => {
   assert.match(desc, /又拍云/)
   assert.match(desc, /隐私政策|privacy/i)
 
-  const privacy = read('store/listing/隐私政策.md')
+  // 隐私政策正文在仓库根目录的 PRIVACY.md（随开源仓库维护，可公开访问，
+  // 因此它本身就是微软商店要求的「可公开访问的隐私政策地址」）。
+  const privacy = read('PRIVACY.md')
   assert.match(privacy, /DPAPI/, '隐私政策应说明凭据的加密存储方式')
   assert.match(privacy, /不收集|不会收集/, '隐私政策应明确不收集数据')
   assert.match(privacy, /qiaoyukeji@gmail\.com/, '隐私政策应提供联系方式')
+
+  // store/listing/隐私政策.md 是提交指引，必须指向正式正文
+  const guide = read('store/listing/隐私政策.md')
+  assert.match(guide, /PRIVACY\.md/, '隐私政策提交指引应指向正式正文 PRIVACY.md')
+  assert.match(guide, /https:\/\//, '隐私政策提交指引应给出可公开访问的 URL')
 })

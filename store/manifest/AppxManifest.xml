@@ -17,6 +17,8 @@
       ${minVersion}          最低系统版本
       ${maxVersionTested}    已测试的最高系统版本
       ${capabilities}        能力声明（见文件末尾说明）
+      ${resources}           资源语言声明（每行一个 <Resource Language="..."/>）
+      ${executable}          包内入口可执行文件（相对路径，须为 ASCII 文件名）
 
   能力声明要点：
   - rescap:Capability runFullTrust —— Electron 必需。桌面应用需完整文件系统与子进程能力，
@@ -28,6 +30,14 @@
     本应用以 runFullTrust 运行，已具备完整文件系统访问能力，
     因此不需要 broadFileSystemAccess（那是给沙箱化 UWP 应用用的），
     刻意不声明以减少审核负担。
+
+  版本与语言一致性（微软商店策略 10.1.1 元数据必须准确）：
+  - ${minVersion} / ${maxVersionTested} 必须与应用内「支持平台」文案一致。
+    本应用基于 Chromium 156，最低为 Windows 10 22H2（10.0.19045.0）。
+  - ${resources} 只列出**应用实际提供本地化**的语言。
+    界面尚未完成英文本地化前，不得声明 en-US，否则清单与真实能力不符。
+  - ${executable} 为包内入口可执行文件名。使用 ASCII 文件名（CloudNexus.exe），
+    中文名仅作为商店展示名出现在 DisplayName，避免非 ASCII 路径在包容器中的兼容性问题。
 -->
 <Package
    xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -48,8 +58,7 @@
   </Properties>
 
   <Resources>
-    <Resource Language="zh-CN" />
-    <Resource Language="en-US" />
+${resources}
   </Resources>
 
   <Dependencies>
@@ -61,7 +70,7 @@ ${capabilities}
   </Capabilities>
 
   <Applications>
-    <Application Id="${applicationId}" Executable="app\云枢.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="${applicationId}" Executable="app\${executable}" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         BackgroundColor="${backgroundColor}"
         DisplayName="${displayName}"

@@ -5,7 +5,18 @@ import {
   Box, Collection, Files, Grid, Key, MagicStick, Refresh, Setting, Upload, WarningFilled
 } from '@element-plus/icons-vue'
 import { call } from '../api'
-import { APP_NAME, APP_NAME_EN, COPYRIGHT_SHORT, REPO_URL, GITEE_URL, enterWorkspace, openExternal, store } from '../store'
+import {
+  APP_NAME,
+  APP_NAME_EN,
+  COPYRIGHT_SHORT,
+  PLATFORM_LABEL,
+  PRIVACY_POLICY_URL,
+  REPO_URL,
+  GITEE_URL,
+  enterWorkspace,
+  openExternal,
+  store
+} from '../store'
 import { VENDOR_LABELS, type AccountView, type BucketInfo, type SyncTaskView, type TransferTask } from '@shared/types'
 import AccountModal from '../components/AccountModal.vue'
 
@@ -282,11 +293,12 @@ onMounted(() => void load())
           </span>
         </div>
         <div class="overview-foot">
-          <span class="sub-text">{{ APP_NAME }} CloudNexus v{{ store.version }} · Windows 10 (19045+) / 11 · x64 · {{ COPYRIGHT_SHORT }}</span>
+          <span class="sub-text">{{ APP_NAME }} CloudNexus v{{ store.version }} · {{ PLATFORM_LABEL }} · {{ COPYRIGHT_SHORT }}</span>
           <div class="u-flex-1" />
           <el-button size="small" text :icon="Setting" @click="enterWorkspace('settings')">偏好设置</el-button>
           <el-button size="small" text :icon="Collection" @click="openExternal(REPO_URL)">GitHub ↗</el-button>
           <el-button size="small" text :icon="Collection" @click="openExternal(GITEE_URL)">Gitee ↗</el-button>
+          <el-button size="small" text :icon="Collection" @click="openExternal(PRIVACY_POLICY_URL)">隐私政策 ↗</el-button>
         </div>
       </section>
     </div>

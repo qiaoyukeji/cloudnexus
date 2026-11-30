@@ -18,6 +18,7 @@ import { isSafeExternalUrl } from '@shared/urlPolicy'
 import { APP_ID, APP_NAME, APP_NAME_EN, appTitle } from '@shared/appInfo'
 import { createTray, destroyTray, showWindow } from './core/tray'
 import { appIconPath } from './core/appIcon'
+import { isStorePackage } from './core/runtime'
 import { initLogger, logger } from './core/logging/logger'
 import { errText } from './core/drivers/util'
 
@@ -88,7 +89,16 @@ function createWindow(): void {
 
 app.whenReady().then(async () => {
   // Windows 任务栏分组与托盘图标归属（开发态 exe 缺该标识，不设置会显示为 electron.exe）
-  app.setAppUserModelId(APP_ID)
+  //
+  // ⚠️ Microsoft Store（MSIX）例外：MSIX 包的身份由包清单生成 AUMID
+  // （`<包家族名>!<应用 ID>`）。微软明确规定「如果进程调用
+  // SetCurrentProcessExplicitAppUserModelID 设置自己的 AUMID，则它只能使用
+  // 应用程序模型环境/Windows 应用包为其生成的 AUMID，无法定义自定义 AUMID」。
+  // 因此在 MSIX 下必须跳过，否则会与包身份冲突（任务栏分组错乱 / 通知归属异常）。
+  const storePackage = isStorePackage()
+  if (!storePackage) {
+    app.setAppUserModelId(APP_ID)
+  }
   // 初始化本地存储（需求 7.6.2：账号配置本地存储）
   initDb(app.getPath('userData'))
   // 文件日志（审计 P1-15）：与 logLevel 设置打通
@@ -97,6 +107,8 @@ app.whenReady().then(async () => {
     'main',
     `${APP_NAME} ${APP_NAME_EN} v${app.getVersion()} 启动（Electron ${process.versions.electron} / Node ${process.versions.node}）`
   )
+  // 运行环境（Microsoft Store 包 / 独立分发）落日志，便于排查上架版差异
+  logger.info('main', `分发通道：${storePackage ? 'microsoft-store' : 'standalone'}`)
   // 预热凭据缓存：safeStorage 异步解密须在 app ready 后进行，
   // 解密结果常驻内存，供驱动创建等同步路径直接读取
   await preloadCredentials()

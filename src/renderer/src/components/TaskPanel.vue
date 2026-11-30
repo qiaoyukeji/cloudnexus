@@ -111,16 +111,40 @@ onMounted(async () => {
         <el-table-column label="操作" width="88" align="center">
           <template #default="{ row }">
             <el-tooltip v-if="row.status === 'running'" content="暂停（保留断点）" placement="top">
-              <el-button size="small" text :icon="VideoPause" @click.stop="control(row.id, 'pause')" />
+              <el-button
+                size="small"
+                text
+                :icon="VideoPause"
+                aria-label="暂停任务"
+                @click.stop="control(row.id, 'pause')"
+              />
             </el-tooltip>
             <el-tooltip v-if="['paused', 'canceled', 'failed'].includes(row.status)" content="继续 / 重试" placement="top">
-              <el-button size="small" text :icon="VideoPlay" @click.stop="control(row.id, 'resume')" />
+              <el-button
+                size="small"
+                text
+                :icon="VideoPlay"
+                aria-label="继续任务"
+                @click.stop="control(row.id, 'resume')"
+              />
             </el-tooltip>
             <el-tooltip v-if="row.status === 'running'" content="取消任务" placement="top">
-              <el-button size="small" text :icon="CircleClose" @click.stop="control(row.id, 'cancel')" />
+              <el-button
+                size="small"
+                text
+                :icon="CircleClose"
+                aria-label="取消任务"
+                @click.stop="control(row.id, 'cancel')"
+              />
             </el-tooltip>
             <el-tooltip v-if="row.status === 'failed'" content="重试失败任务" placement="top">
-              <el-button size="small" text :icon="RefreshLeft" @click.stop="control(row.id, 'retry')" />
+              <el-button
+                size="small"
+                text
+                :icon="RefreshLeft"
+                aria-label="重试任务"
+                @click.stop="control(row.id, 'retry')"
+              />
             </el-tooltip>
           </template>
         </el-table-column>

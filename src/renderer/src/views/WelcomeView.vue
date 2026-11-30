@@ -1,7 +1,20 @@
 // 首次启动功能导览页（需求：进入后第一个板块为功能介绍，让新用户了解功能与支持平台）
 <script setup lang="ts">
 import { Cpu, FolderChecked, Lock, Refresh, Sort, UploadFilled } from '@element-plus/icons-vue'
-import { APP_NAME, APP_NAME_EN, COPYRIGHT_SHORT, FEEDBACK_EMAIL, FEEDBACK_MAILTO, REPO_URL, GITEE_URL, enterWorkspace, openExternal, store } from '../store'
+import {
+  APP_NAME,
+  APP_NAME_EN,
+  COPYRIGHT_SHORT,
+  FEEDBACK_EMAIL,
+  FEEDBACK_MAILTO,
+  PLATFORM_LABEL,
+  PRIVACY_POLICY_URL,
+  REPO_URL,
+  GITEE_URL,
+  enterWorkspace,
+  openExternal,
+  store
+} from '../store'
 import { call } from '../api'
 
 const features = [
@@ -33,7 +46,7 @@ async function start(): Promise<void> {
         </div>
         <div class="u-flex-1" />
         <div class="sub-text" style="text-align: right">
-          支持平台<br />Windows 10 (19045+) / 11 · x64
+          支持平台<br />{{ PLATFORM_LABEL }}
         </div>
       </div>
 
@@ -68,6 +81,9 @@ async function start(): Promise<void> {
         <span style="margin: 0 6px">·</span>
         <span>问题反馈：</span>
         <a class="ext-link" @click="openExternal(FEEDBACK_MAILTO)">{{ FEEDBACK_EMAIL }}</a>
+        <span style="margin: 0 6px">·</span>
+        <span>隐私政策：</span>
+        <a class="ext-link" @click="openExternal(PRIVACY_POLICY_URL)">查看 ↗</a>
       </div>
     </div>
   </div>
