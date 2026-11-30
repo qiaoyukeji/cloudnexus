@@ -82,6 +82,18 @@
       "description": "包内入口可执行文件名，须为 ASCII（避免非 ASCII 路径在包容器中的兼容性问题）",
       "pattern": "^[A-Za-z0-9._-]+\\.exe$"
     },
+    "storeIdentity": {
+      "type": "object",
+      "description": "微软商店分配的应用标识（只记录，不进入清单；用于文档与合作伙伴中心核对）",
+      "properties": {
+        "packageFamilyName": { "type": "string" },
+        "packageSid": { "type": "string" },
+        "storeId": { "type": "string", "pattern": "^[A-Z0-9]{12}$" },
+        "storeUrl": { "type": "string", "pattern": "^https://" },
+        "storeProtocolLink": { "type": "string", "pattern": "^ms-windows-store://" },
+        "msaAppId": { "type": "string" }
+      }
+    },
     "storeListing": {
       "type": "object",
       "required": ["categories", "keywords", "ageRating", "supportUrl", "privacyPolicyUrl"],
