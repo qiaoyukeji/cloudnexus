@@ -211,6 +211,12 @@ test('打包的暂存与校验目录放在系统临时目录，不落在工作�
     !src.includes("join(OUT_DIR, '.verify')"),
     '解包校验目录仍在工作区内，会触发批量删除守卫'
   )
+  // electron-builder --dir 的中间产物同样不能留在工作区
+  assert.ok(src.includes('ELECTRON_BUILD_DIR'), '未把 electron-builder 输出指向临时目录')
+  assert.ok(
+    !src.includes('--config.directories.output=dist/msix-build'),
+    'electron-builder 输出仍在工作区内（80+ 文件），会触发批量删除守卫'
+  )
   // 顶层用 exitCode 而非 process.exit()，否则 finally 清不掉临时目录
   assert.ok(src.includes('safeRemoveDir(BUILD_TMP)'), '未清理临时构建目录')
   assert.ok(

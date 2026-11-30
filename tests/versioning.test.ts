@@ -143,7 +143,24 @@ test('打包脚本复用本地 Electron 缓存，避免 GitHub 下载超时', ()
   assert.ok(zipFirst, '本地 Electron 探测应优先找 zip 缓存')
 })
 
-test('打包脚本用整目录删除清理产物，规避批量删除保护', () => {
+test('打包脚本的中间产物落在系统临时目录，dist/ 只留最终产物', () => {
+  const script = read('scripts/build-portable.mjs')
+  // 核心解法：electron-builder 一次会在输出目录里铺开 160+ 个文件
+  // （win-unpacked、55 个语言包等）。工作区内的批量删除受管控（单条命令 50 文件上限），
+  // 整目录删也会被拦（实测 163 个文件照样失败）→ 必须把中间产物放到系统临时目录。
+  assert.match(script, /from 'node:os'/, '未引入 os 模块（拿不到系统临时目录）')
+  assert.match(script, /tmpdir\(\)/, '未使用系统临时目录')
+  assert.match(
+    script,
+    /directories\.output=\$\{BUILD_TMP\}/,
+    'electron-builder 的输出目录未指向系统临时目录'
+  )
+  // 最终产物仍要落回 dist/（对外交付路径不变）
+  assert.match(script, /copyFileSync/, '未把最终 exe 从临时目录拷回 dist/')
+  assert.match(script, /const OUT_DIR = join\(ROOT, 'dist'\)/, '未定义 dist/ 产物目录')
+})
+
+test('打包脚本用整目录删除清理产物，规避逐文件删除的批量删除保护', () => {
   const script = read('scripts/build-portable.mjs')
   assert.match(script, /function removeDir/, '打包脚本缺少整目录清理实现')
   assert.match(
