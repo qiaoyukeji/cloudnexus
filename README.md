@@ -8,6 +8,15 @@
 
 **当前版本 v0.2.0** · 应用名「云枢 CloudNexus」（枢 = 聚合枢纽），图标为云形 + 四厂商色圆点。
 
+## 代码仓库
+
+双托管，内容保持一致：
+
+- GitHub：https://github.com/qiaoyukeji/cloudnexus
+- Gitee：https://gitee.com/qiaoyukeji/cloudnexus
+
+分支约定：`main` 为稳定分支，`develop` 为开发分支；改动在 `develop` 完成并验证后再合并回 `main`。
+
 ## 功能总览（一期 + 二期已全部落地）
 
 | 模块 | 能力 |

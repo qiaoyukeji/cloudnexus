@@ -5,7 +5,7 @@ import {
   Box, Collection, Files, Grid, Key, MagicStick, Refresh, Setting, Upload, WarningFilled
 } from '@element-plus/icons-vue'
 import { call } from '../api'
-import { APP_NAME, APP_NAME_EN, REPO_URL, enterWorkspace, openExternal } from '../store'
+import { APP_NAME, APP_NAME_EN, REPO_URL, GITEE_URL, enterWorkspace, openExternal } from '../store'
 import { VENDOR_LABELS, type AccountView, type BucketInfo, type SyncTaskView, type TransferTask } from '@shared/types'
 import AccountModal from '../components/AccountModal.vue'
 
@@ -285,7 +285,8 @@ onMounted(() => void load())
           <span class="sub-text">{{ APP_NAME }} CloudNexus · Windows 10 (19045+) / 11 · x64</span>
           <div class="u-flex-1" />
           <el-button size="small" text :icon="Setting" @click="enterWorkspace('settings')">偏好设置</el-button>
-          <el-button size="small" text :icon="Collection" @click="openExternal(REPO_URL)">项目主页 ↗</el-button>
+          <el-button size="small" text :icon="Collection" @click="openExternal(REPO_URL)">GitHub ↗</el-button>
+          <el-button size="small" text :icon="Collection" @click="openExternal(GITEE_URL)">Gitee ↗</el-button>
         </div>
       </section>
     </div>

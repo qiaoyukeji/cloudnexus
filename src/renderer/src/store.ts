@@ -6,8 +6,8 @@ export type ViewKey = 'welcome' | 'overview' | 'files' | 'sync' | 'settings'
 
 export const APP_NAME = '云枢'
 export const APP_NAME_EN = 'CloudNexus'
-/** 仓库地址（Gitee 为唯一托管地，GitHub 地址已失效） */
-export const REPO_URL = 'https://gitee.com/qiaoyukeji/cloudnexus'
+/** 仓库地址（双托管：GitHub + Gitee，内容保持一致） */
+export const REPO_URL = 'https://github.com/qiaoyukeji/cloudnexus'
 export const GITEE_URL = 'https://gitee.com/qiaoyukeji/cloudnexus'
 
 export const store = reactive({
