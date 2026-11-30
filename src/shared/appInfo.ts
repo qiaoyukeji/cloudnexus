@@ -18,7 +18,7 @@ export const COPYRIGHT = `Copyright © ${COPYRIGHT_YEAR} ${COPYRIGHT_HOLDER}`
 export const COPYRIGHT_SHORT = `© ${COPYRIGHT_YEAR} ${COPYRIGHT_HOLDER}`
 
 /** 问题反馈邮箱 */
-export const FEEDBACK_EMAIL = 'qiaoyukeji@gmail.com'
+export const FEEDBACK_EMAIL = 'wenwenzha@outlook.com'
 /** 问题反馈邮箱的 mailto 链接（点击唤起系统默认邮件客户端） */
 export const FEEDBACK_MAILTO = `mailto:${FEEDBACK_EMAIL}`
 

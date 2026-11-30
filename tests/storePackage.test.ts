@@ -211,7 +211,7 @@ test('商店页面文案与隐私政策齐备', () => {
   const privacy = read('PRIVACY.md')
   assert.match(privacy, /DPAPI/, '隐私政策应说明凭据的加密存储方式')
   assert.match(privacy, /不收集|不会收集/, '隐私政策应明确不收集数据')
-  assert.match(privacy, /qiaoyukeji@gmail\.com/, '隐私政策应提供联系方式')
+  assert.match(privacy, /wenwenzha@outlook\.com/, '隐私政策应提供联系方式')
 
   // store/listing/隐私政策.md 是提交指引，必须指向正式正文
   const guide = read('store/listing/隐私政策.md')

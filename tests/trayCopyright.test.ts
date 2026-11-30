@@ -3,7 +3,7 @@
 // 背景：本次新增了三类能力 ——
 //   1. Windows 右下角通知区域（托盘）常驻图标，关闭窗口改为最小化到托盘
 //   2. 版权声明（Copyright © 2026 查文文）落到关于框 / 页脚 / 托盘菜单
-//   3. 问题反馈邮箱 qiaoyukeji@gmail.com（mailto 唤起邮件客户端）
+//   3. 问题反馈邮箱 wenwenzha@outlook.com（mailto 唤起邮件客户端）
 //
 // 这些信息分散在主进程、渲染层、构建配置三处，极易各写各的导致口径漂移，
 // 因此用测试把「唯一来源 + 呈现位置 + 安全策略」三条不变量锁死。
@@ -38,7 +38,7 @@ test('版权声明格式正确且来源唯一', () => {
 })
 
 test('问题反馈邮箱与 mailto 链接一致', () => {
-  assert.equal(FEEDBACK_EMAIL, 'qiaoyukeji@gmail.com')
+  assert.equal(FEEDBACK_EMAIL, 'wenwenzha@outlook.com')
   assert.equal(FEEDBACK_MAILTO, `mailto:${FEEDBACK_EMAIL}`)
 })
 
@@ -191,4 +191,26 @@ test('exe 文件属性中的版权信息正确', () => {
 test('应用名称常量未被改动', () => {
   assert.equal(APP_NAME, '云枢')
   assert.equal(APP_NAME_EN, 'CloudNexus')
+})
+
+test('文档中的反馈邮箱与常量一致（防止换邮箱时文档漏改）', () => {
+  // 反馈邮箱在代码里是常量、在文档里是字面量 —— 两边各写各的极易漂移
+  //（应用里显示新邮箱、隐私政策里还是旧邮箱，商店审核会判为元数据不符）。
+  // 这里从文档里把邮箱全部抽出来，要求与常量完全一致。
+  const DOCS = [
+    'PRIVACY.md',
+    'README.md',
+    'docs/使用文档.md',
+    'docs/技术实现文档.md',
+    'store/listing/更新说明.md'
+  ]
+  // 要求 @ 后有 TLD，避免误抓 @shared/xxx、@types/xxx 这类代码标识
+  const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g
+  for (const f of DOCS) {
+    const found = [...read(f).matchAll(EMAIL_RE)].map((m) => m[0])
+    assert.ok(found.length > 0, `${f} 中未找到反馈邮箱`)
+    for (const mail of found) {
+      assert.equal(mail, FEEDBACK_EMAIL, `${f} 中的邮箱与常量不一致：${mail}`)
+    }
+  }
 })
