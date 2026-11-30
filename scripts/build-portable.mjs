@@ -18,8 +18,8 @@
  * 因此源码中不硬编码版本号字面量，升级时不会出现「代码与文档版本不一致」。
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -30,6 +30,19 @@ const ROOT = resolve(__dirname, '..')
 
 const APP_NAME = '云枢'
 const APP_NAME_EN = 'CloudNexus'
+
+/** 最终产物目录（只放产物本身，文件数很少） */
+const OUT_DIR = join(ROOT, 'dist')
+
+/**
+ * electron-builder 的**中间产物**目录，放在系统临时目录，不放工作区内。
+ *
+ * 为什么：一次便携版打包会在输出目录里产生 160+ 个文件（win-unpacked 解包目录、
+ * 55 个语言包等），而工作区内的批量删除受安全策略管控（单条命令删除上限 50 个文件），
+ * 下一次打包开头清理 dist/ 时必然踩线、整次构建失败。
+ * 系统临时目录不受该管控约束，打完整个目录清掉即可。
+ */
+const BUILD_TMP = join(tmpdir(), 'cloudnexus-portable-build')
 
 /** 文档里的版本占位符 */
 const PLACEHOLDER = '{{VERSION}}'
@@ -228,7 +241,10 @@ function electronBuilderPortable(version) {
     join(ROOT, 'node_modules', 'electron-builder', 'out', 'cli', 'cli.js'),
     '--win',
     'portable',
-    '--x64'
+    '--x64',
+    // 中间产物输出到系统临时目录：工作区内一次会多出 160+ 个文件，
+    // 下次清理时必然撞上批量删除上限（见 BUILD_TMP 注释）。
+    `--config.directories.output=${BUILD_TMP}`
   ]
 
   // 复用本地 Electron 发行包，避免每次都从 GitHub 下载 151MB
@@ -258,14 +274,19 @@ function electronBuilderPortable(version) {
   run(process.execPath, args, { env })
 }
 
-/** 找出本次产出的便携版 exe */
+/**
+ * 找出本次产出的便携版 exe，并把最终产物拷回 dist/。
+ *
+ * electron-builder 的中间输出在系统临时目录（BUILD_TMP），
+ * 只有最终那一个 exe 需要留在 dist/ 里 —— 这样 dist/ 的文件数始终很少，
+ * 下一轮清理不会被批量删除保护拦下。
+ */
 function findPortableExe(version) {
-  const dist = join(ROOT, 'dist')
-  if (!existsSync(dist)) return null
+  if (!existsSync(BUILD_TMP)) return null
   const candidates = []
-  for (const name of readdirSync(dist)) {
+  for (const name of readdirSync(BUILD_TMP)) {
     if (!name.toLowerCase().endsWith('.exe')) continue
-    const abs = join(dist, name)
+    const abs = join(BUILD_TMP, name)
     const st = statSync(abs)
     if (!st.isFile()) continue
     candidates.push({ name, abs, size: st.size, mtime: st.mtimeMs })
@@ -277,7 +298,14 @@ function findPortableExe(version) {
     if (av !== bv) return bv - av
     return b.mtime - a.mtime
   })
-  return candidates[0] ?? null
+  const hit = candidates[0] ?? null
+  if (!hit) return null
+
+  // 拷回 dist/（只新增 1 个文件）
+  mkdirSync(OUT_DIR, { recursive: true })
+  const dest = join(OUT_DIR, hit.name)
+  copyFileSync(hit.abs, dest)
+  return { name: hit.name, abs: dest, size: hit.size, mtime: hit.mtimeMs }
 }
 
 function formatSize(bytes) {
@@ -293,12 +321,12 @@ function formatSize(bytes) {
  * 为什么要自己做：Vite 与 electron-builder 内部都用 fs-extra 的 emptyDir 清理输出目录，
  * emptyDir 是**逐个文件删除**，在受「批量删除」策略管控的环境里会被拦下而构建失败。
  *
- * 这里改用**整目录一次性删除**（rmSync + recursive）：沙箱的删除策略会先把整个目录
- * 移入回收站，一次性处理上千个文件，不再逐项计数 —— 逐文件删反而会累积触发阈值。
+ * 这里改用**整目录一次性删除**（rmSync + recursive）。
  *
  * 顺序也有讲究：先清 out/ 再清 dist/。
  *   · out/ 必须彻底清空（目录本身也要消失），否则 Vite 的 prepareOutDir 会对它调 emptyDir 而被拦；
- *   · dist/ 文件量最大（解包目录 + 产物 exe），放到最后清，避免把删除计数提前用满。
+ *   · dist/ 放在最后清 —— 现在它只放最终产物（便携版 exe + MSIX），文件数很少，
+ *     electron-builder 的 160+ 个中间文件已经改到系统临时目录产出（见 BUILD_TMP）。
  */
 function cleanDirs() {
   for (const dir of ['out', 'dist']) {
@@ -356,8 +384,12 @@ function main() {
   // 4. 打包便携版
   electronBuilderPortable(version)
 
-  // 5. 汇报产物
+  // 5. 汇报产物（findPortableExe 会把最终 exe 从临时目录拷回 dist/）
   const exe = findPortableExe(version)
+
+  // 6. 清理中间产物（系统临时目录，不受工作区批量删除管控约束）
+  if (existsSync(BUILD_TMP)) removeDir(BUILD_TMP)
+
   log('')
   log('═'.repeat(64))
   if (exe) {

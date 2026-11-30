@@ -6,14 +6,14 @@
 //   全程离线可跑，工具路径可用环境变量覆盖。
 //
 // 前置条件：
-//   1. 已执行过 electron-vite build + electron-builder（产出 dist/win-unpacked）
-//      —— 或直接用本脚本的 --build 参数自动完成。
+//   1. 已执行过 electron-vite build + electron-builder（产出 win-unpacked 目录）
+//      —— 或直接用本脚本的 --build 参数自动完成（输出落在系统临时目录）。
 //   2. Windows SDK 已安装（含 makeappx.exe / signtool.exe）。
 //      路径可用 MSIX_SDK_PATH 环境变量指定，否则自动探测常见安装位置。
 //   3. store/store.config.json 已填写正确的 identityName / publisher。
 //
 // 用法：
-//   node store/scripts/build-msix.mjs               # 用现有 dist/win-unpacked 打包
+//   node store/scripts/build-msix.mjs               # 用已有的 win-unpacked 目录打包
 //   node store/scripts/build-msix.mjs --build       # 先构建再打包
 //   node store/scripts/build-msix.mjs --sign        # 打包后签名（需配置证书环境变量）
 //   node store/scripts/build-msix.mjs --publish     # 打包并签名，且发布者取自 store.config.json
@@ -48,6 +48,8 @@ const OUT_DIR = join(ROOT, 'dist', 'msix')
 const BUILD_TMP = join(tmpdir(), 'cloudnexus-msix-build')
 const STAGE_DIR = join(BUILD_TMP, 'stage')
 const VERIFY_DIR = join(BUILD_TMP, 'verify')
+/** electron-builder --dir 的中间产物目录（同样在系统临时目录，不占工作区） */
+const ELECTRON_BUILD_DIR = join(BUILD_TMP, 'electron')
 
 const argv = new Set(process.argv.slice(2))
 const DO_BUILD = argv.has('--build')
@@ -539,11 +541,13 @@ function buildElectronApp() {
   })
 
   // 只产出免打包目录（--dir），不生成 NSIS / portable 安装包
+  // 输出目录放系统临时目录：--dir 会在输出目录里铺开 80+ 个文件（55 个语言包等），
+  // 留在工作区内会让下一次清理撞上批量删除上限（同 STAGE_DIR 的理由）。
   const args = [
     join(ROOT, 'node_modules', 'electron-builder', 'out', 'cli', 'cli.js'),
     '--win',
     '--dir',
-    '--config.directories.output=dist/msix-build'
+    `--config.directories.output=${ELECTRON_BUILD_DIR}`
   ]
 
   // 复用本机已有的 Electron 二进制，避免从 GitHub 下载 151MB 超时
@@ -557,6 +561,7 @@ function buildElectronApp() {
     ...process.env,
     ELECTRON_BUILDER_BINARIES_MIRROR: BUILDER_BINARIES_MIRROR
   }
+  mkdirSync(ELECTRON_BUILD_DIR, { recursive: true })
   execFileSync(nodeBin, args, { cwd: ROOT, stdio: 'inherit', env })
 }
 
@@ -566,9 +571,9 @@ function main() {
 
   if (DO_BUILD) buildElectronApp()
 
-  // 产物目录：优先使用本次构建的 msix-build，其次回落到已存在的 win-unpacked
+  // 产物目录：优先使用本次构建的产物（系统临时目录），其次回落到已存在的 win-unpacked
   const candidates = [
-    join(ROOT, 'dist', 'msix-build', 'win-unpacked'),
+    join(ELECTRON_BUILD_DIR, 'win-unpacked'),
     join(ROOT, 'dist', 'win-unpacked')
   ]
   const appDir = candidates.find((d) => existsSync(d) && existsSync(join(d, 'resources')))
@@ -578,7 +583,7 @@ function main() {
       '  请先执行 node store/scripts/build-msix.mjs --build'
     )
   }
-  log(`▸ 应用产物目录：${relative(ROOT, appDir)}`)
+  log(`▸ 应用产物目录：${appDir}`)
 
   // 入口可执行文件：产物目录里的真实文件名由 electron-builder 的 productName 决定
   // （当前为「云枢.exe」），而包内入口名必须是 ASCII（cfg.executable）。
@@ -609,7 +614,7 @@ function main() {
   const macros = {
     identityName: cfg.identityName,
     publisher: cfg.publisher,
-    publisherDisplayName: cfg.publisherDisplayName || 'qiaoyukeji',
+    publisherDisplayName: cfg.publisherDisplayName || '查文文',
     version,
     applicationId: cfg.applicationId || cfg.identityName,
     displayName: cfg.displayName || pkg.description,

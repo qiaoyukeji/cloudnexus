@@ -242,4 +242,4 @@ Chromium 156（Electron 45 内核）已不支持 Windows 10 1809/1903/1909，
 
 ---
 
-*云枢 CloudNexus · Copyright © 2026 qiaoyukeji · MIT License*
+*云枢 CloudNexus · Copyright © 2026 查文文 · MIT License*
