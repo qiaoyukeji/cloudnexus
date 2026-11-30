@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  云枢 CloudNexus · Microsoft Store MSIX 清单模板
+
+  说明：
+  - 本文件是「模板」，由 store/scripts/build-msix.mjs 读取后替换 ${...} 宏生成最终清单。
+  - 宏取值来源：
+      ${identityName}        包身份名（须与合作伙伴中心预留的「包/Identity/Name」完全一致）
+      ${publisher}           发布者证书主题，形如 CN=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+      ${publisherDisplayName}发布者显示名
+      ${version}             四段式版本号，如 0.3.0.0（MSIX 要求 major.minor.build.revision）
+      ${applicationId}       应用 ID（字母数字与点号组合）
+      ${displayName}         商店展示名
+      ${description}         应用描述
+      ${backgroundColor}     磁贴背景色
+      ${arch}                处理器架构（x64）
+      ${minVersion}          最低系统版本
+      ${maxVersionTested}    已测试的最高系统版本
+      ${capabilities}        能力声明（见文件末尾说明）
+
+  能力声明要点：
+  - rescap:Capability runFullTrust —— Electron 必需。桌面应用需完整文件系统与子进程能力，
+    缺失会导致应用启动即被沙箱拦截。这是唯一必须声明的受限能力。
+  - Capability internetClient —— 出站访问互联网（连接各云厂商存储 API）。
+  - Capability privateNetworkClientServer —— 访问用户内网/局域网存储端点
+    （自建 MinIO、私有化部署的对象存储）。
+  - 注意：MSIX 的受限能力会在合作伙伴中心触发额外的用途说明与人工审核。
+    本应用以 runFullTrust 运行，已具备完整文件系统访问能力，
+    因此不需要 broadFileSystemAccess（那是给沙箱化 UWP 应用用的），
+    刻意不声明以减少审核负担。
+-->
+<Package
+   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities">
+
+  <Identity Name="${identityName}"
+    ProcessorArchitecture="${arch}"
+    Publisher="${publisher}"
+    Version="${version}" />
+
+  <Properties>
+    <DisplayName>${displayName}</DisplayName>
+    <PublisherDisplayName>${publisherDisplayName}</PublisherDisplayName>
+    <Description>${description}</Description>
+    <Logo>assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Resources>
+    <Resource Language="zh-CN" />
+    <Resource Language="en-US" />
+  </Resources>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="${minVersion}" MaxVersionTested="${maxVersionTested}" />
+  </Dependencies>
+
+  <Capabilities>
+${capabilities}
+  </Capabilities>
+
+  <Applications>
+    <Application Id="${applicationId}" Executable="app\云枢.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        BackgroundColor="${backgroundColor}"
+        DisplayName="${displayName}"
+        Square150x150Logo="assets\Square150x150Logo.png"
+        Square44x44Logo="assets\Square44x44Logo.png"
+        Description="${description}">
+        <uap:DefaultTile Wide310x150Logo="assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="assets\SplashScreen.png" BackgroundColor="${backgroundColor}" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+</Package>
