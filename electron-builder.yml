@@ -1,7 +1,7 @@
-appId: com.qiaoyukeji.cloudnexus
+appId: com.chawenwen.cloudnexus
 productName: 云枢
 # 写入 exe 文件属性（Windows「属性 → 详细信息」中可见）
-copyright: Copyright © 2026 qiaoyukeji
+copyright: Copyright © 2026 查文文
 directories:
   output: dist
 # 窗口图标与托盘图标走 nativeImage 的原生图像解码器，读不了 asar 内的虚拟路径，

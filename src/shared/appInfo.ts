@@ -11,7 +11,7 @@ export const APP_NAME_EN = 'CloudNexus'
 /** 版权年份 */
 export const COPYRIGHT_YEAR = '2026'
 /** 版权持有者 */
-export const COPYRIGHT_HOLDER = 'qiaoyukeji'
+export const COPYRIGHT_HOLDER = '查文文'
 /** 版权声明（关于对话框 / 托盘菜单 / 页脚统一使用） */
 export const COPYRIGHT = `Copyright © ${COPYRIGHT_YEAR} ${COPYRIGHT_HOLDER}`
 /** 短版权（页脚等空间受限处使用） */
@@ -34,7 +34,7 @@ export const FEEDBACK_MAILTO = `mailto:${FEEDBACK_EMAIL}`
  * 因此 MSIX 运行时必须跳过 setAppUserModelId，否则会与包身份冲突，
  * 表现为任务栏分组错乱 / 通知归属异常。判定见 src/main/index.ts。
  */
-export const APP_ID = 'com.qiaoyukeji.cloudnexus'
+export const APP_ID = 'com.chawenwen.cloudnexus'
 
 /** 许可证标识（MIT 允许任何用途，不得附加「仅限内部使用」之类的额外限制） */
 export const LICENSE_NAME = 'MIT'

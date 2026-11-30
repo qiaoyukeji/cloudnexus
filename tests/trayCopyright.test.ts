@@ -2,7 +2,7 @@
 //
 // 背景：本次新增了三类能力 ——
 //   1. Windows 右下角通知区域（托盘）常驻图标，关闭窗口改为最小化到托盘
-//   2. 版权声明（Copyright © 2026 qiaoyukeji）落到关于框 / 页脚 / 托盘菜单
+//   2. 版权声明（Copyright © 2026 查文文）落到关于框 / 页脚 / 托盘菜单
 //   3. 问题反馈邮箱 qiaoyukeji@gmail.com（mailto 唤起邮件客户端）
 //
 // 这些信息分散在主进程、渲染层、构建配置三处，极易各写各的导致口径漂移，
@@ -31,10 +31,10 @@ const read = (p: string): string => readFileSync(join(here, '..', p), 'utf-8')
 // ---------------------------------------------------------------- 版权与反馈信息
 
 test('版权声明格式正确且来源唯一', () => {
-  assert.equal(COPYRIGHT, 'Copyright © 2026 qiaoyukeji')
-  assert.equal(COPYRIGHT_SHORT, '© 2026 qiaoyukeji')
+  assert.equal(COPYRIGHT, 'Copyright © 2026 查文文')
+  assert.equal(COPYRIGHT_SHORT, '© 2026 查文文')
   assert.ok(COPYRIGHT.includes('2026'), '版权声明缺少年份')
-  assert.ok(COPYRIGHT.includes('qiaoyukeji'), '版权声明缺少持有者')
+  assert.ok(COPYRIGHT.includes('查文文'), '版权声明缺少持有者')
 })
 
 test('问题反馈邮箱与 mailto 链接一致', () => {
@@ -185,7 +185,7 @@ test('exe 文件属性中的版权信息正确', () => {
   const yml = read('electron-builder.yml')
   const m = yml.match(/^copyright:\s*(.+)$/m)
   assert.ok(m, 'electron-builder.yml 未配置 copyright')
-  assert.ok(m![1].includes('2026') && m![1].includes('qiaoyukeji'), `版权信息不完整：${m![1]}`)
+  assert.ok(m![1].includes('2026') && m![1].includes('查文文'), `版权信息不完整：${m![1]}`)
 })
 
 test('应用名称常量未被改动', () => {
