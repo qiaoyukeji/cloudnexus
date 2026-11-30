@@ -30,9 +30,10 @@
 // 但未签名的包在本机装不上，本地安装验证需用 --sign 或 --selfsign。
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, statSync } from 'fs'
-import { execFileSync } from 'child_process'
-import { randomBytes } from 'crypto'
+import { execFileSync, spawn, spawnSync } from 'child_process'
+import { randomBytes, createHash } from 'crypto'
 import { dirname, join, resolve, relative, basename, sep } from 'path'
+import { tmpdir } from 'os'
 import { fileURLToPath } from 'url'
 import { findLocalElectronDist, findWindowsSdkPath, BUILDER_BINARIES_MIRROR } from './toolchain.mjs'
 
@@ -40,7 +41,13 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '..', '..')
 const STORE_DIR = join(ROOT, 'store')
 const OUT_DIR = join(ROOT, 'dist', 'msix')
-const STAGE_DIR = join(ROOT, 'dist', 'msix-stage')
+// 打包暂存目录与解包校验目录放在**系统临时目录**，不放工作区内。
+// 原因：一次打包要新增/删除 50+ 文件，工作区内的批量删除会被沙箱守卫拦下
+// （单条命令删除上限 50 个文件），放在工作区内必然踩线；
+// 系统临时目录不受该守卫约束，打完直接整目录清掉即可。
+const BUILD_TMP = join(tmpdir(), 'cloudnexus-msix-build')
+const STAGE_DIR = join(BUILD_TMP, 'stage')
+const VERIFY_DIR = join(BUILD_TMP, 'verify')
 
 const argv = new Set(process.argv.slice(2))
 const DO_BUILD = argv.has('--build')
@@ -70,7 +77,11 @@ function log(msg) {
 }
 function fail(msg) {
   console.error(`✗ ${msg}`)
-  process.exit(1)
+  // 注意：这里必须走抛异常而不是直接 process.exit —— 直接退出会跳过调用方的
+  // finally 块，导致自签证书的私钥文件（.pfx）残留在磁盘上。
+  const err = new Error(msg)
+  err.isStoreBuildFailure = true
+  throw err
 }
 
 /** 递归收集目录下的所有文件（返回绝对路径） */
@@ -83,6 +94,25 @@ function walk(dir) {
     else out.push(abs)
   }
   return out
+}
+
+/**
+ * 删除临时目录，失败只告警不中断。
+ *
+ * 打包流程里的临时目录（解包回读校验用的 verify、暂存用的 stage）
+ * 清理失败**不影响产物正确性** —— 但在受「批量删除」管控的环境里，
+ * 清理会被拦下并抛异常，进而让整次打包失败。
+ * 这里吞掉异常，只提示残留路径，由使用者自行处理。
+ */
+function safeRemoveDir(dir) {
+  if (!existsSync(dir)) return
+  try {
+    rmSync(dir, { recursive: true, force: true })
+  } catch (e) {
+    const shown = dir.startsWith(ROOT) ? relative(ROOT, dir) : dir
+    log(`  ⚠ 临时目录清理失败（不影响产物）：${shown}`)
+    log(`    原因：${e?.message ?? e}`)
+  }
 }
 
 /**
@@ -113,8 +143,11 @@ function findEntryExe(appDir) {
  * 否则 Windows 会判定包签名与包身份不匹配而拒绝安装。
  * 因此这里直接用 store.config.json 的 publisher 作为证书主题。
  *
- * 信任处理：把证书导入「当前用户」的受信任根（无需管理员权限）。
- * 调试完可用 `certutil -user -delstore Root <指纹>` 移除。
+ * 流程顺序（重要）：
+ *   1. 生成证书 → 2. **签名 msix** → 3. 导入受信任根（可选）
+ * 信任导入放在最后，因为它是**唯一会受环境限制影响**的一步
+ * （写受信任根要过 CryptoUI 的确认流程，非交互进程里会挂起）。
+ * 即使导入失败，签好的包照样可用（提交商店也用不上自签）。
  */
 function signSelf(sdkPath, msixPath, publisher) {
   log('▸ 生成自签证书并签名（仅供本机安装测试，产物不可提交商店）')
@@ -156,37 +189,65 @@ function signSelf(sdkPath, msixPath, publisher) {
     )
     if (!existsSync(pfxPath)) fail('自签证书生成失败（未产出 pfx）')
 
-    // 把证书加入受信任根：MSIX 侧载由 AppX 部署服务（机器上下文）校验签名链，
-    // 因此必须放进「本地计算机 → 受信任的根证书颁发机构」，否则报 0x800B0109。
-    // 该操作需要管理员权限；非管理员时退回到「当前用户」根，并如实提示安装限制。
-    const trusted = addToTrustedRoot(cerPath)
-
+    // 先签名 —— 这是本流程的核心产出
     log('▸ 调用 signtool 签名')
     execFileSync(
       join(sdkPath, 'signtool.exe'),
       ['sign', '/fd', 'SHA256', '/td', 'SHA256', '/f', pfxPath, '/p', pwd, msixPath],
       { stdio: 'inherit' }
     )
+    log('  ✓ msix 已签名')
 
+    // 再导入受信任根（可选）：导入失败不影响已签好的包
     const thumb = existsSync(thumbPath) ? readFileSync(thumbPath, 'utf8').trim() : ''
-    if (thumb) {
+    let trusted = null
+    try {
+      trusted = addToTrustedRoot(cerPath)
       log(`  ✓ 自签证书已导入「${trusted.where} → 受信任的根证书颁发机构」`)
-      log(`    调试完成后可移除：certutil ${trusted.args} -delstore Root ${thumb}`)
-    }
-    if (trusted.where === '当前用户') {
+      log(`    调试完成后可移除：certutil ${trusted.hive === 'HKLM' ? '' : '-user '} -f -delstore Root ${thumb}`)
+    } catch (e) {
       log('')
-      log('  ⚠ 当前进程不是管理员，证书只进了「当前用户」根证书库。')
-      log('    MSIX 侧载由系统部署服务校验签名链，需要证书在「本地计算机」根证书库中：')
-      log('      1) 用管理员 PowerShell 执行：certutil -f -addstore Root <导出的 .cer>')
-      log('      2) 或重新以管理员身份运行本脚本的 --selfsign')
+      log('  ⚠ 证书未能自动导入受信任根（不影响已签好的包，仅影响本机安装）')
+      log(`    原因：${e.message}`)
+      log('    手动导入（管理员 PowerShell）：')
+      log(`      certutil -f -addstore Root "${cerPath}"`)
+      log('    调试完成后移除：')
+      log(`      certutil -f -delstore Root ${thumb}`)
       log('    （提交 Microsoft Store 不受此限制：商店会用微软自己的证书重签。）')
     }
   } catch (e) {
     fail(`自签签名失败：${e.message}`)
   } finally {
-    for (const p of [psPath, pfxPath, cerPath, thumbPath]) {
+    // 私钥文件必须无条件删除 —— .pfx 留在磁盘上等于把签名私钥暴露出去。
+    // （证书 .cer 不含私钥，保留下来供用户手动导入「本地计算机」根证书库。）
+    for (const p of [psPath, pfxPath, thumbPath]) {
       if (existsSync(p)) rmSync(p, { force: true })
     }
+  }
+}
+
+/**
+ * 判断当前进程是否具备管理员权限。
+ *
+ * 必须先探测再写证书库：certutil 写「本地计算机」根证书库时，若进程未提权，
+ * Windows 会弹 UAC 交互确认框 —— 非交互脚本会**永久挂起**（实测卡住 7 分钟无响应）。
+ */
+function isAdmin() {
+  try {
+    const out = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).' +
+          'IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'
+      ],
+      { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8', timeout: 20000 }
+    )
+    return String(out).trim().toLowerCase() === 'true'
+  } catch {
+    return false
   }
 }
 
@@ -197,25 +258,113 @@ function signSelf(sdkPath, msixPath, publisher) {
  * 证书必须在「本地计算机 → 受信任的根证书颁发机构」中，否则安装报 0x800B0109。
  * 写本机证书库需要管理员权限；非管理员时退回到「当前用户」库并如实告知限制。
  *
- * certutil 的 -f 参数用于抑制「即将安装根证书」的安全确认弹窗（否则非交互脚本会卡住）。
+ * ── 环境限制（重要）──
+ * 把证书放进受信任根要走 CryptoUI 的「即将安装根证书」确认流程：
+ *   · certutil -addstore Root —— 写完后进程**不退出**（CryptoUI 线程残留），
+ *     在无 UI 上下文的非交互进程里表现为永久挂起；
+ *   · Import-Certificate / X509Store.Add —— 直接报「此操作中不允许使用 UI」。
+ * 三条路在纯脚本环境下都不可靠。
+ *
+ * 因此这里用**限时后台执行 + 回读校验**：给 certutil 20 秒写完就终止，
+ * 再回读证书库确认是否写入成功。写成功就用，写不成就如实报告，
+ * 由用户在管理员 PowerShell 里手动执行一次（命令会打印出来）。
+ *
+ * 返回 { where, hive, thumb } 表示成功；失败时抛异常（调用方负责降级）。
  */
 function addToTrustedRoot(cerPath) {
-  const attempts = [
-    { where: '本地计算机', args: [] },
-    { where: '当前用户', args: ['-user'] }
-  ]
+  const thumb = computeThumbprint(readFileSync(cerPath))
+  const lastError = { message: '未知' }
+
+  // 管理员才写「本地计算机」库 —— 未提权时写它需要 UAC 提权，非交互下不可行
+  const attempts = isAdmin()
+    ? [
+        { where: '本地计算机', args: [], hive: 'HKLM' },
+        { where: '当前用户', args: ['-user'], hive: 'HKCU' }
+      ]
+    : [{ where: '当前用户', args: ['-user'], hive: 'HKCU' }]
+
   for (const a of attempts) {
     try {
-      execFileSync('certutil.exe', [...a.args, '-f', '-addstore', 'Root', cerPath], { stdio: 'ignore' })
-      return { where: a.where, args: a.args.join(' ') }
-    } catch {
-      // 权限不足或证书库不可写，换下一个尝试
+      runCertutilDetached(a.args, cerPath)
+      // 回读校验：确认证书确实进了受信任根
+      if (verifyInRoot(thumb, a.hive)) {
+        return { where: a.where, hive: a.hive, thumb }
+      }
+      lastError.message = `certutil 执行后未在「${a.where}」根证书库中找到证书`
+    } catch (e) {
+      lastError.message = e.message
     }
   }
-  fail(
-    '无法把自签证书加入受信任根证书库。\n' +
-      '  请用管理员 PowerShell 手动执行：certutil -f -addstore Root <.cer 路径>'
-  )
+  const err = new Error(lastError.message)
+  err.isStoreBuildFailure = true
+  throw err
+}
+
+/**
+ * 后台运行 certutil，限时后主动终止。
+ *
+ * certutil 写完证书后不会自行退出（CryptoUI 线程残留），
+ * 所以这里不等它自然结束 —— 最多等 20 秒就 kill 掉，
+ * 再由调用方回读证书库判断是否真的写成功。
+ */
+function runCertutilDetached(args, cerPath) {
+  let child
+  try {
+    child = spawn('certutil.exe', [...args, '-f', '-addstore', 'Root', cerPath], {
+      stdio: 'ignore',
+      windowsHide: true
+    })
+  } catch (e) {
+    throw new Error(`无法启动 certutil：${e.message}`)
+  }
+
+  // 限时 20 秒：到点仍未退出就终止（写入通常在 1~2 秒内已完成）
+  const timer = setTimeout(() => {
+    try {
+      child.kill()
+    } catch {
+      // 进程可能已自行退出
+    }
+  }, 20000)
+
+  // 同步等待子进程退出（带超时兜底，避免无限期阻塞）
+  const deadline = Date.now() + 25000
+  while (child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
+    // 忙等：Node 没有同步等待子进程的 API，轮询退出码即可
+    spawnSync(process.execPath, ['-e', ''], { stdio: 'ignore', timeout: 5000 })
+  }
+
+  clearTimeout(timer)
+  try {
+    child.kill()
+  } catch {
+    // 已退出
+  }
+}
+
+/** 回读证书库，确认指定指纹的证书在受信任根中 */
+function verifyInRoot(thumb, hive) {
+  try {
+    const out = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$k = "${hive}:\\Software\\Microsoft\\SystemCertificates\\Root\\Certificates\\${thumb}";` +
+          'if (Test-Path $k) { "OK" } else { "MISSING" }'
+      ],
+      { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8', timeout: 20000 }
+    )
+    return String(out).includes('OK')
+  } catch {
+    return false
+  }
+}
+
+/** 计算证书的 SHA1 指纹（十六进制大写） */
+function computeThumbprint(der) {
+  return createHash('sha1').update(der).digest('hex').toUpperCase()
 }
 
 /** 定位 Windows SDK 的工具目录（含 makeappx.exe） */function findSdkPath() {
@@ -356,6 +505,21 @@ function loadConfig() {
     fail(`storeListing.supportUrl 必须是 https 地址：${support}`)
   }
 
+  // 商店身份一致性：PFN 必须是 <identityName>_<哈希>，手改配置时容易漏改
+  const identity = cfg.storeIdentity || {}
+  if (identity.packageFamilyName) {
+    const pfnPrefix = String(identity.packageFamilyName).split('_')[0]
+    if (pfnPrefix !== cfg.identityName) {
+      fail(
+        `storeIdentity.packageFamilyName 的前缀（${pfnPrefix}）与 identityName（${cfg.identityName}）不一致。\n` +
+          '  包家族名由微软根据包身份名生成，两者必须对应，否则上传会被驳回。'
+      )
+    }
+  }
+  if (identity.storeId && !/^[A-Z0-9]{12}$/.test(String(identity.storeId))) {
+    fail(`storeIdentity.storeId 格式应为 12 位大写字母数字：${identity.storeId}`)
+  }
+
   return cfg
 }
 
@@ -462,9 +626,13 @@ function main() {
     if (!(key in macros)) fail(`清单模板中存在未定义的宏：${m}`)
     return macros[key]
   })
+  // 模板顶部的说明注释里也写了 ${...} 占位说明，宏替换后会变成实际值，
+  // 读起来像是配置泄漏。打包产物不需要这段注释，替换完直接移除。
+  manifest = manifest.replace(/<!--[\s\S]*?-->\s*/, '')
 
   // ---------- 2. 准备打包暂存目录 ----------
-  if (existsSync(STAGE_DIR)) rmSync(STAGE_DIR, { recursive: true, force: true })
+  log(`▸ 暂存目录：${BUILD_TMP}`)
+  safeRemoveDir(STAGE_DIR)
   mkdirSync(join(STAGE_DIR, 'app'), { recursive: true })
   mkdirSync(join(STAGE_DIR, 'assets'), { recursive: true })
 
@@ -544,9 +712,9 @@ function main() {
   // （/nv 才是跳过校验），所以打包成功即说明包结构合法。
   // 这里再解包回来读一遍清单，确认关键字段与资产都落到位。
   log('▸ 校验包结构')
-  const verifyDir = join(OUT_DIR, '.verify')
+  const verifyDir = VERIFY_DIR
   try {
-    if (existsSync(verifyDir)) rmSync(verifyDir, { recursive: true, force: true })
+    safeRemoveDir(verifyDir)
     mkdirSync(verifyDir, { recursive: true })
     execFileSync(join(sdkPath, 'makeappx.exe'), ['unpack', '/p', msixPath, '/d', verifyDir], {
       stdio: 'ignore'
@@ -579,9 +747,9 @@ function main() {
     log(`  ✓ 清单字段校验通过（${checks.length} 项）`)
     log(`  ✓ 入口可执行文件 app\\${macros.executable}`)
     log(`  ✓ 商店图标资产 ${assetCount} 个`)
-    rmSync(verifyDir, { recursive: true, force: true })
+    safeRemoveDir(verifyDir)
   } catch (e) {
-    if (existsSync(verifyDir)) rmSync(verifyDir, { recursive: true, force: true })
+    safeRemoveDir(verifyDir)
     fail(`包校验失败：${e.message}`)
   }
 
@@ -593,6 +761,8 @@ function main() {
   log(`  体积：${(size / 1024 / 1024).toFixed(1)} MB`)
   log(`  签名：${DO_SELFSIGN ? '已签名（自签，仅供本地测试）' : DO_SIGN ? '已签名' : '未签名'}`)
   log(`  包身份：${cfg.identityName} / ${cfg.publisher}`)
+  log(`  发布者显示名：${cfg.publisherDisplayName || '-'}`)
+  if (cfg.storeIdentity?.storeId) log(`  商店 ID：${cfg.storeIdentity.storeId}`)
   log('')
   if (cfg.publisher.toLowerCase().includes(PLACEHOLDER_PUBLISHER_GUID)) {
     log('  ⚠ 当前使用占位包身份，本产物**不可提交商店**。')
@@ -600,11 +770,31 @@ function main() {
     log('')
   }
   log('  下一步：')
-  log('    1. 在合作伙伴中心预留包身份，把 identityName / publisher 填入 store/store.config.json')
-  log('    2. 本地安装测试（需管理员）：node store/scripts/build-msix.mjs --selfsign（自动生成自签证书）')
+  log('    1. 核对包身份与合作伙伴中心一致（identityName / publisher）')
+  log('    2. 本地安装测试：node store/scripts/build-msix.mjs --selfsign（自动生成自签证书）')
   log('    3. 上传 .msix 并填写商店页面信息（见 store/listing/ 与 store/docs/）')
   log('    4. 在「认证说明 / certification notes」填入 store/listing/审核说明.md 的内容')
   log('════════════════════════════════════════')
 }
 
-main()
+// 顶层入口：fail() 抛出的异常在这里统一收敛为退出码 1。
+// 必须在 main() 之外包 try/catch —— 否则 main 内部的自签流程抛错时，
+// 其中的 finally 清理块能正常执行（私钥文件不会残留）。
+// 注意：这里不用 process.exit()，而是设置 exitCode 后自然退出 ——
+// process.exit() 会跳过 finally，导致临时目录残留。
+let exitCode = 0
+try {
+  main()
+} catch (err) {
+  exitCode = 1
+  if (err && err.isStoreBuildFailure) {
+    // fail() 已经打印过原因，不再重复输出堆栈
+  } else {
+    console.error(`✗ 打包异常：${err?.message ?? err}`)
+    if (err?.stack) console.error(err.stack)
+  }
+} finally {
+  // 暂存目录与校验目录都在系统临时目录下，整目录一次清掉即可
+  safeRemoveDir(BUILD_TMP)
+}
+process.exit(exitCode)

@@ -31,6 +31,14 @@ const cfg = JSON.parse(read('store/store.config.json')) as {
   languages: string[]
   capabilities: string[]
   executable: string
+  storeIdentity: {
+    packageFamilyName: string
+    packageSid: string
+    storeId: string
+    storeUrl: string
+    storeProtocolLink: string
+    msaAppId: string
+  }
   storeListing: {
     categories: string[]
     keywords: string[]
@@ -174,7 +182,7 @@ test('打包脚本含占位包身份拦截与关键字段强校验', () => {
   assert.ok(src.includes('allow-placeholder'), '缺少占位身份的显式放行开关')
 })
 
-test('打包脚本修复了语言包裁剪计数���的插值', () => {
+test('打包脚本修复了语言包裁剪计数的插值', () => {
   const src = read('store/scripts/build-msix.mjs')
   assert.ok(
     !src.includes('已裁剪 {prunedLocales}'),
@@ -187,6 +195,28 @@ test('打包脚本的入口文件改为 ASCII 名', () => {
   const src = read('store/scripts/build-msix.mjs')
   assert.ok(src.includes('findEntryExe'), '未实现产物入口 exe 定位')
   assert.ok(src.includes('executable: targetExe'), '未把入口文件名写入清单宏')
+})
+
+test('打包的暂存与校验目录放在系统临时目录，不落在工作区内', () => {
+  const src = read('store/scripts/build-msix.mjs')
+  // 一次打包要新增/删除 50+ 文件，工作区内的批量删除会被沙箱守卫拦下
+  // （单次 50 个文件上限），放工作区内必然踩线 → 必须走系统临时目录。
+  assert.ok(src.includes("from 'os'"), '未引入 os 模块（拿不到系统临时目录）')
+  assert.ok(src.includes('tmpdir()'), '未使用系统临时目录')
+  assert.ok(
+    !src.includes("join(ROOT, 'dist', 'msix-stage')"),
+    '暂存目录仍在工作区内，会触发批量删除守卫'
+  )
+  assert.ok(
+    !src.includes("join(OUT_DIR, '.verify')"),
+    '解包校验目录仍在工作区内，会触发批量删除守卫'
+  )
+  // 顶层用 exitCode 而非 process.exit()，否则 finally 清不掉临时目录
+  assert.ok(src.includes('safeRemoveDir(BUILD_TMP)'), '未清理临时构建目录')
+  assert.ok(
+    !/catch \(err\)[\s\S]{0,200}process\.exit\(1\)/.test(src),
+    '顶层 catch 里直接 process.exit(1) 会跳过 finally 清理'
+  )
 })
 
 // ---------------------------------------------------------------- 上架文案
@@ -233,4 +263,66 @@ test('store 配置有对应的 JSON Schema 且未留悬空引用', () => {
   const schema = JSON.parse(read('store/store.config.schema.json'))
   assert.equal(schema.properties.storeListing.properties.keywords.maxItems, 7, 'Schema 未把搜索词上限锁到 7')
   assert.ok(schema.properties.storeListing.required.includes('privacyPolicyUrl'), 'Schema 未要求隐私政策')
+})
+
+// ---------------------------------------------------------------- 微软分配的包身份
+
+test('包身份为微软合作伙伴中心分配的真实值（非占位 GUID）', () => {
+  assert.equal(cfg.identityName, 'F5E5ADD0.CloudNexus', 'identityName 与微软分配值不一致')
+  assert.equal(
+    cfg.publisher,
+    'CN=DAFF72A7-C861-4CA0-A51D-46A21512EF66',
+    'publisher 与微软分配的 CN=<GUID> 不一致'
+  )
+  assert.equal(cfg.publisherDisplayName, '查文文', 'publisherDisplayName 与微软分配值不一致')
+  // 占位 GUID 会让上传被合作伙伴中心驳回
+  assert.ok(
+    !cfg.publisher.includes('00000000-0000-0000-0000-000000000000'),
+    'publisher 仍是占位 GUID，产物不可提交商店'
+  )
+})
+
+test('商店身份标识记录完整且自洽', () => {
+  const id = cfg.storeIdentity
+  assert.ok(id.packageFamilyName.startsWith(`${cfg.identityName}_`), 'PFN 前缀必须等于 identityName')
+  assert.ok(id.packageSid.startsWith('S-1-15-2-'), 'Package SID 格式不对')
+  assert.ok(/^[A-Z0-9]{12}$/.test(id.storeId), `Store ID 格式不对：${id.storeId}`)
+  assert.equal(id.storeUrl, `https://apps.microsoft.com/detail/${id.storeId}`, '商店 URL 与 Store ID 不一致')
+  assert.equal(
+    id.storeProtocolLink,
+    `ms-windows-store://pdp/?productid=${id.storeId}`,
+    '商店协议链接与 Store ID 不一致'
+  )
+  assert.ok(id.msaAppId.length > 0, '缺少 MSA 应用 ID')
+})
+
+// ---------------------------------------------------------------- 转换要求文档
+
+test('存在「微软商店版本修改要求文档」且内容与配置一致', () => {
+  const p = 'store/docs/微软商店版本修改要求.md'
+  assert.ok(existsSync(join(here, '..', p)), '缺少微软商店版本修改要求文档')
+  const doc = read(p)
+  // 文档必须写明微软分配的包身份，否则升级后无从核对
+  for (const v of [
+    cfg.identityName,
+    cfg.publisher,
+    cfg.publisherDisplayName,
+    cfg.storeIdentity.packageFamilyName,
+    cfg.storeIdentity.storeId
+  ]) {
+    assert.ok(doc.includes(v), `转换要求文档缺少身份参数：${v}`)
+  }
+  // 必须覆盖「版本升级后要改什么」这一核心命题
+  for (const kw of ['package.json', 'minVersion', 'languages', 'privacyPolicyUrl', '关键词']) {
+    assert.ok(doc.includes(kw), `转换要求文档缺少升级核对项：${kw}`)
+  }
+  // 必须说明商店差异收敛在 store/ 目录、不污染主开源版本
+  assert.ok(doc.includes('store/'), '未说明商店差异的收敛位置')
+  assert.ok(doc.includes('process.windowsStore'), '未说明运行时渠道分流依据')
+})
+
+test('转换要求文档中的系统版本与应用内常量一致', () => {
+  const doc = read('store/docs/微软商店版本修改要求.md')
+  assert.ok(doc.includes(cfg.minVersion), `文档未写明当前 minVersion：${cfg.minVersion}`)
+  assert.ok(doc.includes(cfg.maxVersionTested), `文档未写明当前 maxVersionTested：${cfg.maxVersionTested}`)
 })

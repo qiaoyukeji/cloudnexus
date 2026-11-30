@@ -5,6 +5,24 @@
 > 微软商店只接受 **MSIX** 格式，不接受 NSIS 安装包或单文件 exe。
 > 本目录提供的是把 Electron 产物转成 MSIX 的完整流程。
 
+> 📘 **主开源版本升级后如何快速转成商店版**：
+> 见 **[docs/微软商店版本修改要求.md](docs/微软商店版本修改要求.md)** —— 逐项核对清单。
+
+---
+
+## 应用身份（已由微软分配）
+
+| 项 | 值 |
+|---|---|
+| 包身份名 `Identity/Name` | `F5E5ADD0.CloudNexus` |
+| 发布者 `Identity/Publisher` | `CN=DAFF72A7-C861-4CA0-A51D-46A21512EF66` |
+| 发布者显示名 | `查文文` |
+| 包家族名（PFN） | `F5E5ADD0.CloudNexus_cccrbn06xtbny` |
+| Store ID | `9NCM3VPR4CKM` |
+| 商店链接 | https://apps.microsoft.com/detail/9NCM3VPR4CKM |
+
+这些值已固化在 `store.config.json` 中，**打包脚本会强校验**，与合作伙伴中心不一致时直接拦下。
+
 ---
 
 ## 目录结构
@@ -29,7 +47,8 @@ store/
 │   ├── 截图规范.md         ←   截图尺寸要求与取图清单
 │   └── 更新说明.md         ←   每版提交注释模板
 └── docs/
-    └── 上架清单.md         ← ★ 从注册账号到提交通过的逐项打勾手册
+    ├── 上架清单.md           ← ★ 从注册账号到提交通过的逐项打勾手册
+    └── 微软商店版本修改要求.md ← ★ 主版本升级后快速转商店版的核对清单
 ```
 
 ---
@@ -63,13 +82,15 @@ node store/scripts/build-msix.mjs --build --selfsign
 ```
 
 `--selfsign` 自动生成与清单 `Publisher` 主题一致的自签证书并签名，
-再把证书加入受信任的根证书颁发机构。
+**签名成功之后**再尝试把证书加入受信任的根证书颁发机构。
 
 > ⚠️ MSIX 侧载由 AppX 部署服务在**机器上下文**校验签名链，
 > 证书必须位于「**本地计算机** → 受信任的根证书颁发机构」，写入该库需要**管理员权限**。
-> 非管理员运行时脚本会退回到「当前用户」根证书库并明确提示安装会失败
-> （错误 `0x800B0109`）。用管理员 PowerShell 执行一次
-> `certutil -f -addstore Root <.cer>` 即可。
+> 在无桌面交互的自动化环境里，写根证书库要走 CryptoUI 确认流程，
+> `certutil` 会挂起、`Import-Certificate` 报「不允许使用 UI」——
+> 脚本对此采用「限时执行 + 回读校验」，**导入失败只打印手动命令，不影响已签好的包**。
+> 手动导入（管理员 PowerShell）：
+> `certutil -f -addstore Root <.cer>`。
 
 安装：
 
@@ -87,6 +108,10 @@ node store/scripts/build-msix.mjs --sign
 
 > 提交 Microsoft Store **不需要**自备 CA 信任证书 —— 商店认证通过后会用自己的
 > 证书重签。自签仅用于本机安装验证。
+>
+> 📦 **两种包别上传错**：
+> `npm run dist:msix`（**不加** `--selfsign`）产出的 **未签名包**才是提交合作伙伴中心的那份；
+> `--selfsign` 产出的包仅供本机安装测试。
 
 ---
 
@@ -153,14 +178,21 @@ Electron 自带 55 个语言包共约 49MB，脚本只保留 `en-US` / `zh-CN` /
 
 ## 上架前必须知道的几件事
 
-**① 包身份必须与合作伙伴中心预留的完全一致**
+**① 包身份已由微软分配，勿手改**
 
-`store.config.json` 的 `identityName` 与 `publisher` 要**逐字符**复制自
-合作伙伴中心（产品标识页面），差一个字符都会被拒。
+`store.config.json` 的 `identityName` 与 `publisher` **已写入合作伙伴中心分配的真实值**：
 
-默认的 `publisher` 为 `CN=00000000-0000-0000-0000-000000000000`，是**全零占位
-GUID** —— 打包脚本会直接报错拦下，避免占位包被误传。预留好真实身份后请回填
-（本地调试可加 `--allow-placeholder` 跳过）。
+```
+identityName : F5E5ADD0.CloudNexus
+publisher    : CN=DAFF72A7-C861-4CA0-A51D-46A21512EF66
+publisherDisplayName : 查文文
+```
+
+与合作伙伴中心不一致时上传会被拒（`package identity does not match`）。
+若将来更换发布者账号，只需同步修改这三个字段；打包脚本会硬校验格式，
+并在填成全零占位 GUID 时直接拦下。
+
+> 主版本升级后如何转商店版：见 [`docs/微软商店版本修改要求.md`](docs/微软商店版本修改要求.md)。
 
 **② 隐私政策必须是可公开访问的 URL**
 
