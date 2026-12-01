@@ -30,7 +30,7 @@ import {
   type ObjectPage,
   type Throttle
 } from '@shared/types'
-import { UpyunRestClient } from './upyun/rest'
+import { isUpyunNotFoundError, UpyunRestClient, type RestListResult } from './upyun/rest'
 import { counterStream, errText, mimeFromExt, runWithConcurrency } from './util'
 import { normalizeRemotePrefix } from '@shared/remotePath'
 
@@ -51,6 +51,8 @@ export class UpyunDriver implements IStorageDriver {
   private s3: S3Client | null = null
   private s3Built = false
   private aborts = new Map<string, AbortController>()
+  /** 已确认存在的目录（bucket:dir），避免每个文件都发一次 HEAD */
+  private ensuredDirs = new Set<string>()
 
   constructor(creds: AccountCredentials) {
     this.creds = creds
@@ -111,6 +113,52 @@ export class UpyunDriver implements IStorageDriver {
   private requireRest(): UpyunRestClient {
     if (!this.rest) throw new Error('又拍云：REST 主通道未配置（账号中无操作员凭证），请填写或改用 S3 兜底')
     return this.rest
+  }
+
+  /**
+   * 列举时遇到「目录尚未创建」返回空结果，而不是让整个同步失败。
+   *
+   * 又拍云是真实目录树（OSS/COS/Kodo 是虚拟前缀）：列举一个还没建过的目录
+   * 会返回 404 40400001。对同步来说「目录不存在」等价于「目录下没有对象」，
+   * 应视为空；但桶根 404 说明桶名或凭证有问题，必须继续抛出。
+   */
+  private async restListDirSafe(
+    bucket: string,
+    dir: string,
+    iter: string | undefined,
+    limit: number
+  ): Promise<RestListResult | null> {
+    try {
+      return await this.requireRest().listDir(bucket, dir, iter, limit)
+    } catch (e) {
+      if (dir && isUpyunNotFoundError(e)) return null
+      throw e
+    }
+  }
+
+  /**
+   * 确保 key 的各级父目录存在（上传前调用）。
+   * 又拍云 PUT 文件到不存在的目录会失败；逐级 HEAD → 不存在则 POST + folder=true。
+   */
+  private async restEnsureParentDir(bucket: string, key: string): Promise<void> {
+    const slash = key.lastIndexOf('/')
+    if (slash < 0) return // 桶根下的文件无需建目录
+    const rest = this.requireRest()
+    let cur = ''
+    for (const seg of key.slice(0, slash).split('/').filter(Boolean)) {
+      cur += `${seg}/`
+      const cacheKey = `${bucket}:${cur}`
+      if (this.ensuredDirs.has(cacheKey)) continue
+      if (!(await rest.dirExists(bucket, cur))) {
+        try {
+          await rest.createFolder(bucket, cur)
+        } catch (e) {
+          // 并发同步时另一路可能刚建好：复核一次，仍不存在才真失败
+          if (!(await rest.dirExists(bucket, cur))) throw e
+        }
+      }
+      this.ensuredDirs.add(cacheKey)
+    }
   }
 
   async listBuckets(): Promise<BucketInfo[]> {
@@ -226,13 +274,13 @@ export class UpyunDriver implements IStorageDriver {
     maxKeys: number,
     startIter?: string
   ): Promise<ObjectPage> {
-    const rest = this.requireRest()
     const items: ObjectMeta[] = []
     const prefixes: string[] = []
     let iter: string | undefined = startIter
     let lastIter: string | undefined
     do {
-      const r = await rest.listDir(bucket, prefix, iter, Math.min(maxKeys, 1000))
+      const r = await this.restListDirSafe(bucket, prefix, iter, Math.min(maxKeys, 1000))
+      if (!r) return { items, prefixes, nextToken: undefined } // 目录尚未创建 → 空目录
       for (const f of r.files) {
         if (f.isFolder) prefixes.push(prefix + f.name + '/')
         else
@@ -253,7 +301,6 @@ export class UpyunDriver implements IStorageDriver {
 
   /** REST 递归列举（同步引擎 / 深度搜索，上限 5 万对象） */
   private async restRecursive(bucket: string, prefix: string): Promise<ObjectPage> {
-    const rest = this.requireRest()
     const out: ObjectMeta[] = []
     const queue: string[] = [prefix]
     let scanned = 0
@@ -266,7 +313,8 @@ export class UpyunDriver implements IStorageDriver {
       visitedDirs++
       let iter: string | undefined
       do {
-        const r = await rest.listDir(bucket, dir, iter, 1000)
+        const r = await this.restListDirSafe(bucket, dir, iter, 1000)
+        if (!r) break // 目录尚未创建 → 跳过这一支
         for (const f of r.files) {
           if (f.isFolder) {
             queue.push(dir + f.name + '/')
@@ -366,6 +414,7 @@ export class UpyunDriver implements IStorageDriver {
     const size = statSync(localPath).size
     // REST 优先（Content-MD5 服务端校验）
     if (this.rest) {
+      await this.restEnsureParentDir(bucket, key)
       await this.rest.putFile(bucket, key, localPath, {
         mimeType: opts?.mimeType,
         signal: this.registerAbort(opts?.token),
@@ -409,6 +458,7 @@ export class UpyunDriver implements IStorageDriver {
     const size = statSync(localPath).size
     // REST 优先：原生并行断点续传
     if (this.rest) {
+      await this.restEnsureParentDir(bucket, key)
       const signal = this.registerAbort(opts?.token)
       await this.rest.resumableUpload(bucket, key, localPath, {
         mimeType: opts?.mimeType,
