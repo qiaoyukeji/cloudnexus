@@ -153,7 +153,7 @@ function main() {
   if (!existsSync(shotPath)) {
     fail(
       `缺少应用窗口截图：${shotPath}\n` +
-        '  请先运行 .tmp-cdp/run-store-shots.sh 实拍各页面，再生成超级英雄图。'
+        '  请先运行 store/scripts/screenshot/run.sh 实拍各页面，再生成超级英雄图。'
     )
   }
   const iconPath = join(ROOT, 'build', 'icon.png')
