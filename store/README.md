@@ -65,7 +65,7 @@ node store/scripts/generate-assets.mjs
 node store/scripts/build-msix.mjs --build
 ```
 
-产物：`dist/msix/云枢_CloudNexus-1.2.1.0.msix`
+产物：`dist/msix/云枢CloudNexus-1.2.1.0.msix`
 
 ### 每次发新版本
 
@@ -95,7 +95,7 @@ node store/scripts/build-msix.mjs --build --selfsign
 安装：
 
 ```powershell
-Add-AppxPackage -Path ".\云枢_CloudNexus-1.2.1.0.msix"
+Add-AppxPackage -Path ".\云枢CloudNexus-1.2.1.0.msix"
 ```
 
 也可以用自己的证书：

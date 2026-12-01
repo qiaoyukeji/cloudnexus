@@ -25,6 +25,7 @@ const cfg = JSON.parse(read('store/store.config.json')) as {
   publisherDisplayName: string
   applicationId: string
   displayName: string
+  reservedDisplayNames: string[]
   description: string
   minVersion: string
   maxVersionTested: string
@@ -366,4 +367,67 @@ test('转换要求文档提供「快速转换路径」与「改动对照表」�
   // ⑤ 章节编号连续，交叉引用不断链
   const heads = [...doc.matchAll(/^## ([〇一二三四五六七八九十])、/gm)].map((m) => m[1])
   assert.deepEqual(heads, ['〇', '一', '二', '三', '四', '五', '六', '七', '八'], '章节编号不连续')
+})
+
+test('显示名称必须是合作伙伴中心已预留名（逐字符一致，含空格差异）', () => {
+  // 微软规则：清单 Package/Properties/DisplayName 必须等于已为该应用保留的名称之一。
+  // 本应用在合作伙伴中心保留的是「云枢CloudNexus」（中间无空格）。
+  // 曾因写成「云枢 CloudNexus」（多一个空格）被拒包，白上传 139MB。
+  assert.ok(
+    Array.isArray(cfg.reservedDisplayNames) && cfg.reservedDisplayNames.length > 0,
+    'reservedDisplayNames 未登记，无法校验显示名称'
+  )
+  assert.ok(
+    cfg.reservedDisplayNames.includes(cfg.displayName),
+    `displayName「${cfg.displayName}」不在已预留名称清单中：${cfg.reservedDisplayNames.join('、')}`
+  )
+
+  // 已预留名单里不能出现「同音不同形」的名字 —— 空格差异正是被拒的主因
+  const normalized = cfg.reservedDisplayNames.map((n) => n.replace(/\s+/g, '').toLowerCase())
+  assert.equal(
+    new Set(normalized).size,
+    normalized.length,
+    `reservedDisplayNames 存在仅空格不同的重复项：${cfg.reservedDisplayNames.join('、')}`
+  )
+
+  // 清单里 DisplayName 与 VisualElements/DisplayName 用同一个宏，
+  // 因此只改 config 就能同时覆盖两处 —— 断言模板确实共用 ${displayName}
+  const tpl = read('store/manifest/AppxManifest.xml')
+  assert.ok(
+    tpl.includes('<DisplayName>${displayName}</DisplayName>'),
+    '清单 Properties/DisplayName 未使用 ${displayName} 宏'
+  )
+  assert.ok(
+    tpl.includes('DisplayName="${displayName}"'),
+    '清单 VisualElements/DisplayName 未使用 ${displayName} 宏'
+  )
+
+  // 打包脚本必须做前置校验，且提示语要指向合作伙伴中心的预留入口
+  const build = read('store/scripts/build-msix.mjs')
+  assert.ok(build.includes('reservedDisplayNames'), '打包脚本未校验 reservedDisplayNames')
+  assert.ok(build.includes('管理应用名称预留'), '打包脚本的报错未指引合作伙伴中心的预留入口')
+})
+
+test('商店文案与手册中的显示名称与已预留名一致（无空格写法）', () => {
+  const name = cfg.displayName
+  // 商店 listing 的应用标题必须与清单 DisplayName 一致，否则商店页面与包内名对不上
+  const listing = read('store/listing/应用描述.md')
+  assert.ok(
+    listing.includes(`| 应用标题（中文） | ${name} |`),
+    `store/listing/应用描述.md 的应用标题与 displayName「${name}」不一致`
+  )
+
+  // 转换手册与上架清单必须写清「无空格」这一关键差异
+  for (const p of ['store/docs/微软商店版本修改要求.md', 'store/docs/上架清单.md']) {
+    const doc = read(p)
+    assert.ok(doc.includes(name), `${p} 未写明显示名称 ${name}`)
+    assert.ok(doc.includes('管理应用名称预留'), `${p} 未说明合作伙伴中心的预留入口`)
+  }
+
+  // 驳回速查表要收录这条错误，否则下次照样踩
+  const guide = read('store/docs/微软商店版本修改要求.md')
+  assert.ok(
+    guide.includes('未保留的显示名称') || guide.includes('不是您保留的名称'),
+    '转换手册的驳回速查表未收录「显示名称未保留」这一错误'
+  )
 })
