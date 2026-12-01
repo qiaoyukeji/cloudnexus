@@ -1,6 +1,7 @@
 // 同步任务配置 / 快照 / 运行日志持久化（需求 6.5.1.3 / 6.5.6.3）
 import { randomUUID } from 'crypto'
 import { getDb, nowIso, withTransaction } from './db'
+import { normalizeRemotePrefix } from '@shared/remotePath'
 import type { SyncDiffEntry, SyncMode, SyncRunLogEntry, SyncRunSummary, SyncTaskConfig, SyncTaskView } from '@shared/types'
 
 interface SyncTaskRow {
@@ -32,7 +33,9 @@ function rowToConfig(r: SyncTaskRow): SyncTaskConfig {
     localDir: r.local_dir,
     accountId: r.account_id,
     bucket: r.bucket,
-    remotePrefix: r.remote_prefix,
+    // 归一化：用户手填的前缀可能缺尾部斜杠，又拍云等厂商会因此 404 / 落点错位。
+    // 在读取层统一修正，保证下游（列举、上传、rel 计算）拿到一致的目录语义。
+    remotePrefix: normalizeRemotePrefix(r.remote_prefix),
     mode: r.mode,
     excludePatterns: JSON.parse(r.exclude_patterns) as string[],
     includePatterns: JSON.parse(r.include_patterns) as string[],
@@ -81,7 +84,7 @@ export function createSyncTask(input: Omit<SyncTaskConfig, 'id' | 'createdAt'>):
       input.localDir,
       input.accountId,
       input.bucket,
-      input.remotePrefix,
+      normalizeRemotePrefix(input.remotePrefix),
       input.mode,
       JSON.stringify(input.excludePatterns),
       JSON.stringify(input.includePatterns),
@@ -103,7 +106,7 @@ export function updateSyncTask(id: string, patch: Partial<SyncTaskConfig>): void
     ['localDir', 'local_dir = ?', (v) => v as string],
     ['accountId', 'account_id = ?', (v) => v as string],
     ['bucket', 'bucket = ?', (v) => v as string],
-    ['remotePrefix', 'remote_prefix = ?', (v) => v as string],
+    ['remotePrefix', 'remote_prefix = ?', (v) => normalizeRemotePrefix(v as string)],
     ['mode', 'mode = ?', (v) => v as string],
     ['excludePatterns', 'exclude_patterns = ?', (v) => JSON.stringify(v)],
     ['includePatterns', 'include_patterns = ?', (v) => JSON.stringify(v)],

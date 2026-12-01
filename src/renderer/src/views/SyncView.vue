@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CaretRight, Document, Edit, Delete, Plus, Refresh, RefreshRight, Sort, Select, Timer, Lock } from '@element-plus/icons-vue'
 import { call, fmtSize, fmtTime, subscribe } from '../api'
+import { normalizeRemotePrefix } from '@shared/remotePath'
 import { VENDOR_LABELS, type AccountView, type BucketInfo, type SyncDiffEntry, type SyncMode, type SyncRunLogEntry, type SyncTaskView } from '@shared/types'
 
 const tasks = ref<SyncTaskView[]>([])
@@ -73,7 +74,7 @@ async function openDialog(t?: SyncTaskView): Promise<void> {
 function buildTask(): Record<string, unknown> {
   return {
     name: form.name, localDir: form.localDir, accountId: form.accountId, bucket: form.bucket,
-    remotePrefix: form.remotePrefix, mode: form.mode,
+    remotePrefix: normalizeRemotePrefix(form.remotePrefix), mode: form.mode,
     excludePatterns: form.excludePatterns.split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
     includePatterns: form.includePatterns.split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
     mirrorDelete: form.mirrorDelete, propagateDelete: form.propagateDelete,
@@ -337,7 +338,10 @@ onMounted(async () => {
             <el-option v-for="b in bucketOptions" :key="b" :value="b" :label="b" />
           </el-select>
         </el-form-item>
-        <el-form-item label="云端前缀目录"><el-input v-model="form.remotePrefix" placeholder="docs/2024/，留空为桶根" /></el-form-item>
+        <el-form-item label="云端前缀目录">
+          <el-input v-model="form.remotePrefix" placeholder="docs/2024/，留空为桶根" />
+          <div class="sub-text">留空表示同步整个空间。末尾斜杠可省略，保存时会自动补全。</div>
+        </el-form-item>
         <el-form-item label="同步模式">
           <el-select v-model="form.mode" class="u-w-full">
             <el-option value="upload" label="上传同步（本地 → 云端，备份场景）" />
