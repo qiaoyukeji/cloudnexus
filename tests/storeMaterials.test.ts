@@ -508,3 +508,43 @@ test('截图说明文档覆盖每张截图且描述不超 200 字符', () => {
   // 审核重点页必须单独配说明
   assert.ok(doc.includes('隐私与数据'), '截图说明未覆盖「隐私与数据」页（审核重点）')
 })
+
+test('受限功能说明覆盖 runFullTrust 审批要点且与包清单一致', () => {
+  const doc = read('store/listing/受限功能说明.md')
+
+  // 必须解释「为什么需要」和「如何使用」——这正是微软要的两个问题
+  assert.ok(doc.includes('为什么必须使用 runFullTrust'), '未解释为何需要 runFullTrust')
+  assert.ok(doc.includes('如何在产品中使用'), '未说明如何在产品中使用')
+  assert.ok(doc.includes('完全信任'), '未说明完全信任进程这一前提')
+
+  // 桌面应用的三大真实用途，缺一审核都会追问
+  assert.ok(doc.includes('DPAPI'), '未说明 DPAPI 本地凭据加密')
+  assert.ok(doc.includes('双向同步'), '未说明本地目录读写与双向同步')
+  assert.ok(doc.includes('对话框'), '未说明文件选择/保存对话框')
+
+  // 必须有的否定性声明，降低审核疑虑
+  assert.ok(doc.includes('不采集'), '未声明不采集用户数据')
+  assert.ok(doc.includes('管理员权限'), '未声明不请求管理员权限')
+  assert.ok(doc.includes('broadFileSystemAccess'), '未说明刻意不声明 broadFileSystemAccess')
+
+  // 中英双语文案都要在
+  assert.ok(doc.includes('English') || doc.includes('英文说明'), '缺少英文备用文案')
+
+  // 与包清单/配置保持一致：runFullTrust 必须保留
+  const cfg = JSON.parse(read('store/store.config.json'))
+  assert.ok(
+    (cfg.capabilities || []).includes('runFullTrust'),
+    'store.config.json 缺少 runFullTrust —— 桌面应用移除后启动即被沙箱拦截'
+  )
+  const manifest = read('store/manifest/AppxManifest.xml')
+  assert.ok(manifest.includes('runFullTrust'), 'AppxManifest.xml 缺少 runFullTrust 声明')
+  assert.ok(
+    !/<(rescap:)?Capability[^>]*broadFileSystemAccess/.test(manifest),
+    'AppxManifest.xml 不应声明 broadFileSystemAccess（会徒增审核负担）'
+  )
+
+  // 上架清单要指向这份说明，避免审核时找不到
+  const checklist = read('store/docs/上架清单.md')
+  assert.ok(checklist.includes('受限功能'), '上架清单未提及受限功能用途说明')
+  assert.ok(checklist.includes('受限功能说明.md'), '上架清单未链接受限功能说明文档')
+})
