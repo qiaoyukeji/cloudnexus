@@ -332,3 +332,38 @@ test('转换要求文档中的系统版本与应用内常量一致', () => {
   assert.ok(doc.includes(cfg.minVersion), `文档未写明当前 minVersion：${cfg.minVersion}`)
   assert.ok(doc.includes(cfg.maxVersionTested), `文档未写明当前 maxVersionTested：${cfg.maxVersionTested}`)
 })
+
+test('转换要求文档提供「快速转换路径」与「改动对照表」，可照抄执行', () => {
+  const doc = read('store/docs/微软商店版本修改要求.md')
+
+  // ① 快速路径：必须有可照抄的命令序列（含升版本、打包、自检、推送四类动作）
+  for (const cmd of [
+    'scripts/build-portable.mjs --bump',
+    'npm run dist:msix',
+    'npm run typecheck && npm test',
+    'git push origin main'
+  ]) {
+    assert.ok(doc.includes(cmd), `快速转换路径缺少命令：${cmd}`)
+  }
+  assert.ok(doc.includes('快速转换路径'), '缺少「快速转换路径」章节')
+
+  // ② 改动对照表：必须回答「主版本改了什么 → 商店侧动哪里」
+  assert.ok(doc.includes('商店侧要动的地方'), '缺少「主版本改动 → 商店侧动作」对照表')
+  // 对照表要覆盖这几类高频改动，否则升级后容易漏改
+  for (const topic of ['版本号', '隐私政策', 'languages', '能力声明']) {
+    assert.ok(doc.includes(topic), `对照表缺少改动类型：${topic}`)
+  }
+
+  // ③ 红线：微软分配的包身份与能力取舍不得被后人「顺手优化」掉
+  assert.ok(doc.includes('红线'), '缺少红线清单章节')
+  assert.ok(doc.includes('broadFileSystemAccess'), '红线未说明为何不声明 broadFileSystemAccess')
+
+  // ④ 产物自检命令：身份三要素要能从包里直接读出来核验
+  assert.ok(doc.includes('产物自检'), '缺少产物自检命令章节')
+  assert.ok(doc.includes('AppxManifest.xml'), '产物自检未给出清单读取方式')
+  assert.ok(doc.includes('AppxSignature'), '产物自检未说明如何区分自签包与提交包')
+
+  // ⑤ 章节编号连续，交叉引用不断链
+  const heads = [...doc.matchAll(/^## ([〇一二三四五六七八九十])、/gm)].map((m) => m[1])
+  assert.deepEqual(heads, ['〇', '一', '二', '三', '四', '五', '六', '七', '八'], '章节编号不连续')
+})
