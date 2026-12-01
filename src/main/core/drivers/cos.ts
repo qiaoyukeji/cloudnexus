@@ -37,6 +37,12 @@ type CosStream = NodeJS.ReadableStream & {
   destroyed?: boolean
 }
 
+/**
+ * COS SDK 工厂：默认用官方 SDK；单测可注入替身以断言调用参数。
+ * 注入点只为把「putObject 必须带 Body」这条 SDK 契约锁进测试，生产路径行为不变。
+ */
+export type CosSdkFactory = (opts: { SecretId?: string; SecretKey?: string }) => unknown
+
 export class CosDriver implements IStorageDriver {
   readonly caps: DriverCaps = { ...DEFAULT_CAPS, archiveRestore: true, maxPresignTtl: 0 }
   private creds: AccountCredentials
@@ -44,12 +50,13 @@ export class CosDriver implements IStorageDriver {
   /** bucket -> region 缓存（来自 getService；账号未填 Region 时依赖此缓存） */
   private regionCache = new Map<string, string>()
 
-  constructor(creds: AccountCredentials) {
+  constructor(creds: AccountCredentials, sdkFactory?: CosSdkFactory) {
     this.creds = creds
-    this.cos = new COS({
+    const factory: CosSdkFactory = sdkFactory ?? ((o) => new COS(o as never))
+    this.cos = factory({
       SecretId: creds.secretId,
       SecretKey: creds.secretKey
-    } as never)
+    }) as COS
   }
 
   private call<T>(fn: string, params: Record<string, unknown>, token?: string): Promise<T> {
@@ -223,13 +230,17 @@ export class CosDriver implements IStorageDriver {
         if (pd?.loaded !== undefined) opts?.onProgress?.(pd.loaded, pd.total ?? size)
       }
     }
-    if (opts?.throttle) {
-      // 限速上传：传经令牌桶包装的流，并显式给出长度避免退化为 chunked
-      params.Body = createReadStream(localPath).pipe(opts.throttle.wrapStream())
-      params.ContentLength = size
-    } else {
-      params.FilePath = localPath
-    }
+    // ⚠️ COS SDK 的 putObject **只认 Body，不认 FilePath**（勿改成 FilePath，勿删）：
+    //   SDK 的 util.getFileSize(api, params, cb) 对「除 sliceUploadFile 外的所有接口」
+    //   强制要求 params.Body，缺失即在发起请求前直接回调
+    //   Error('missing param Body')（code/message 均为 "missing param Body"）。
+    //   FilePath 只有 sliceUploadFile（分片上传）支持 —— 传给 putObject 会被静默忽略，
+    //   表现为「文件浏览器上传」与「同步上传」全部失败（阿里云/七牛自己读文件，故不受影响）。
+    //   限速包装后仍是流，只需多套一层 wrap，不影响 Body 的合法性。
+    const source = createReadStream(localPath)
+    params.Body = opts?.throttle ? source.pipe(opts.throttle.wrapStream()) : source
+    // 必须显式给 Content-Length，否则会退化为 chunked 传输（且 SDK 无法算出 size）
+    params.ContentLength = size
     if (opts?.mimeType) params.ContentType = opts.mimeType
     if (opts?.headers) params.Headers = opts.headers
     await this.call<unknown>('putObject', params)
