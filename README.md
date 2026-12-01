@@ -67,6 +67,18 @@ node scripts/build-portable.mjs --bump major
 
 > 中国大陆网络若 Electron 二进制下载失败：设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 后重装。
 
+### 微软商店版（MSIX）
+
+```bash
+npm run dist:msix      # 未签名商店包 → dist/msix/云枢_CloudNexus-<版本>.msix
+```
+
+商店相关的一切（包身份、清单模板、打包脚本、上架文案）都收敛在 [`store/`](store/) 目录，
+**主开源版的 `src/` 不含任何商店专属逻辑**，两份源码共用同一份 `src/`。
+
+> 📘 **主开源版本升级后如何快速转成商店版** → [`store/docs/微软商店版本修改要求.md`](store/docs/微软商店版本修改要求.md)
+> 里面有 5 步快速路径、逐项核对清单、「主版本改了什么 → 商店侧动哪里」对照表与产物自检命令。
+
 ## 系统托盘与退出行为
 
 程序启动后会在 **Windows 右下角通知区域（系统托盘）** 常驻一个云形图标：
