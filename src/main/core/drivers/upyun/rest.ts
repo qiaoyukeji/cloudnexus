@@ -6,6 +6,7 @@ import { createReadStream, statSync } from 'fs'
 import { open } from 'fs/promises'
 import { Readable } from 'stream'
 import { counterStream } from '../util'
+import { normalizeRemotePrefix } from '@shared/remotePath'
 import type { Throttle } from '@shared/types'
 
 function md5(s: string): string {
@@ -63,7 +64,23 @@ export class UpyunRestClient {
     return this.registerAbort(token).signal
   }
 
-  /** 目录列举（单层）：dirPath 形如 'docs/'（不带桶名，带尾部斜杠） */
+  /**
+   * 目录列举（单层）：dirPath 形如 'docs/'（不带桶名，带尾部斜杠）
+   *
+   * ⚠️ 尾部斜杠是**硬性**要求（勿删）：
+   *   又拍云 REST API 用「路径是否以 / 结尾」区分「目录」与「文件」。
+   *   GET /bucket/docs  → 被当作文件查找 → HTTP 404（code 40400001 file or directory not found）
+   *   GET /bucket/docs/ → 列举目录内容 → 200
+   *   用户在同步配置里手填的「云端前缀目录」常常不带尾斜杠（如 "docs"），
+   *   而 OSS / COS / Kodo 的 prefix 是纯字符串前缀语义、不会 404 ——
+   *   三家语义不一致，必须在本层统一归一化，否则用户填一次就踩一次。
+   *
+   * 归一化规则：
+   *   ''            → ''（桶根，拼成 /bucket/，天然带斜杠）
+   *   'docs'        → 'docs/'
+   *   'docs/'       → 'docs/'（幂等）
+   *   '/docs'       → 'docs/'（去首斜杠）
+   */
   async listDir(
     bucket: string,
     dirPath: string,
@@ -71,7 +88,7 @@ export class UpyunRestClient {
     limit = 1000,
     token?: string
   ): Promise<RestListResult> {
-    const path = `/${bucket}/${dirPath.replace(/^\/+/, '')}`
+    const path = `/${bucket}/${normalizeRemotePrefix(dirPath)}`
     const headers = this.authHeaders('GET', path, 0, {
       Accept: 'application/json',
       'x-list-limit': String(limit),
