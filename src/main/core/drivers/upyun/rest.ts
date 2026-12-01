@@ -5,9 +5,21 @@ import { createHash } from 'crypto'
 import { createReadStream, statSync } from 'fs'
 import { open } from 'fs/promises'
 import { Readable } from 'stream'
-import { counterStream } from '../util'
+import { counterStream, errText } from '../util'
 import { normalizeRemotePrefix } from '@shared/remotePath'
 import type { Throttle } from '@shared/types'
+
+/**
+ * 又拍云「文件或目录不存在」错误码（40400001）。
+ *
+ * 又拍云是**真实目录树**，目录必须显式创建才存在；这与 OSS/COS/Kodo 的
+ * 「前缀是字符串匹配、虚拟目录」语义完全不同。列举一个尚未创建的目录
+ * 会返回 404 40400001，而不是空列表 —— 同步任务因此会在列举阶段就失败。
+ */
+export function isUpyunNotFoundError(e: unknown): boolean {
+  const msg = errText(e)
+  return /HTTP 404/.test(msg) && /40400001/.test(msg)
+}
 
 function md5(s: string): string {
   return createHash('md5').update(s, 'utf-8').digest('hex')
@@ -99,7 +111,11 @@ export class UpyunRestClient {
       signal: this.signalFor(token)
     })
     const text = await res.text()
-    if (!res.ok) throw new Error(`又拍云列举失败: HTTP ${res.status} ${text.slice(0, 200)}`)
+    if (!res.ok) {
+      // 带上完整请求路径：40400001 既可能是「目录未创建」，也可能是「桶名/凭证错误」，
+      // 报错里没有路径时用户完全无从判断是哪一层目录出了问题。
+      throw new Error(`又拍云列举失败: HTTP ${res.status} ${text.slice(0, 200)}（路径：${encodePath(path)}）`)
+    }
     const nextIter = res.headers.get('x-list-iter') ?? undefined
     const json = JSON.parse(text) as {
       files?: Array<{ name: string; type: string; length?: number; size?: number; last_modified?: number; mime?: string }>
@@ -340,14 +356,40 @@ export class UpyunRestClient {
     return Number(text.trim()) || 0
   }
 
-  /** 创建目录：PUT /<bucket>/<dir>/（Content-Length: 0） */
-  async createFolder(bucket: string, dirPath: string): Promise<void> {
-    const path = `/${bucket}/${dirPath.replace(/^\/+/, '').replace(/\/+$/, '')}/`
+  /**
+   * 目录是否存在（HEAD，x-upyun-file-type: folder）。
+   * 返回 false 表示该路径尚未创建 —— 又拍云不会像 OSS 那样自动产生虚拟目录。
+   */
+  async dirExists(bucket: string, dirPath: string): Promise<boolean> {
+    const path = `/${bucket}/${normalizeRemotePrefix(dirPath)}`
     const res = await fetch(`https://${REST_HOST}${encodePath(path)}`, {
-      method: 'PUT',
-      headers: this.authHeaders('PUT', path, 0)
+      method: 'HEAD',
+      headers: this.authHeaders('HEAD', path, 0)
     })
-    if (!res.ok) throw new Error(`又拍云创建目录失败: HTTP ${res.status}`)
+    if (res.status === 404) return false
+    if (!res.ok) throw new Error(`又拍云检查目录失败: HTTP ${res.status}（路径：${encodePath(path)}）`)
+    return res.headers.get('x-upyun-file-type') === 'folder'
+  }
+
+  /**
+   * 创建目录：POST /<bucket>/<dir>/ + 请求头 folder=true。
+   *
+   * ⚠️ 必须是 POST + folder=true（官方 REST 文档「创建目录」）。
+   * 此前实现用 PUT 且不传 folder 头，实际是「上传一个空文件」而非创建目录，
+   * 导致用户在应用里新建的目录并不存在，后续列举直接 40400001。
+   */
+  async createFolder(bucket: string, dirPath: string): Promise<void> {
+    const normalized = normalizeRemotePrefix(dirPath)
+    if (!normalized) return // 桶根天然存在，无需创建
+    const path = `/${bucket}/${normalized}`
+    const res = await fetch(`https://${REST_HOST}${encodePath(path)}`, {
+      method: 'POST',
+      headers: this.authHeaders('POST', path, 0, { folder: 'true' })
+    })
+    if (!res.ok) {
+      const text = await res.text()
+      throw new Error(`又拍云创建目录失败: HTTP ${res.status} ${text.slice(0, 200)}（路径：${encodePath(path)}）`)
+    }
   }
 }
 
