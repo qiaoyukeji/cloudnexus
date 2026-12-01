@@ -450,6 +450,36 @@ function loadConfig() {
     fail(`executable 必须是 ASCII 文件名（如 CloudNexus.exe），当前为：${exeName}`)
   }
 
+  // 显示名称必须是合作伙伴中心已预留的名字（逐字符，含空格）。
+  // 微软规则：Package/Properties/DisplayName 必须等于「管理应用名称预留」中的某个已预留名，
+  // 否则上传时直接被拒（"使用了你未保留的显示名称"），且此时已白下载了上百 MB 的包。
+  // 因此把这条校验前移到打包阶段。
+  const displayName = String(cfg.displayName || '')
+  if (!displayName) fail('displayName 不能为空')
+  const reservedNames = Array.isArray(cfg.reservedDisplayNames) ? cfg.reservedDisplayNames : []
+  if (!reservedNames.length) {
+    fail(
+      'reservedDisplayNames 不能为空。\n' +
+        '  它记录合作伙伴中心「产品管理 → 管理应用名称预留」中已预留的应用名称，\n' +
+        '  清单的 Package/Properties/DisplayName 必须与其中之一逐字符完全一致（含空格）。\n' +
+        '  请先在合作伙伴中心预留名称，再把名称登记到 store/store.config.json。'
+    )
+  }
+  if (!reservedNames.includes(displayName)) {
+    fail(
+      `displayName「${displayName}」不在已预留名称清单中。\n` +
+        `  已预留：${reservedNames.join('、')}\n` +
+        '  微软要求清单 DisplayName 与合作伙伴中心预留的名字**逐字符完全一致**（差一个空格即被拒）。\n' +
+        '  处理方式二选一：\n' +
+        '    A. 把 displayName 改成上面某个已预留的名字（无需动合作伙伴中心）；\n' +
+        '    B. 若确实要用当前这个名字，先去合作伙伴中心「管理应用名称预留」里预留它，\n' +
+        '       再把它追加进 store.config.json 的 reservedDisplayNames。'
+    )
+  }
+  if (/[<>:"/\\|?*]/.test(displayName)) {
+    fail(`displayName 含文件名非法字符（不能有 < > : " / \\ | ? *）：${displayName}`)
+  }
+
   // 语言：只能声明真正本地化过的语言
   const languages = Array.isArray(cfg.languages) ? cfg.languages : []
   if (!languages.length) fail('languages 不能为空')
@@ -767,6 +797,7 @@ function main() {
   log(`  签名：${DO_SELFSIGN ? '已签名（自签，仅供本地测试）' : DO_SIGN ? '已签名' : '未签名'}`)
   log(`  包身份：${cfg.identityName} / ${cfg.publisher}`)
   log(`  发布者显示名：${cfg.publisherDisplayName || '-'}`)
+  log(`  显示名称：${cfg.displayName}（已核对为合作伙伴中心预留名）`)
   if (cfg.storeIdentity?.storeId) log(`  商店 ID：${cfg.storeIdentity.storeId}`)
   log('')
   if (cfg.publisher.toLowerCase().includes(PLACEHOLDER_PUBLISHER_GUID)) {
