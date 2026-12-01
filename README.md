@@ -7,7 +7,7 @@
 > 使用文档见 [docs/使用文档.md](docs/使用文档.md)；技术实现见 [docs/技术实现文档.md](docs/技术实现文档.md)；
 > 目录结构与开发约定见 [docs/目录结构说明.md](docs/目录结构说明.md)。
 
-**当前版本 v1.2.2** · 应用名「云枢 CloudNexus」（枢 = 聚合枢纽），图标为云形 + 四厂商色圆点。
+**当前版本 v1.2.3** · 应用名「云枢 CloudNexus」（枢 = 聚合枢纽），图标为云形 + 四厂商色圆点。
 
 > Copyright © 2026 查文文 · 问题反馈：wenwenzha@outlook.com
 
