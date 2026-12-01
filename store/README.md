@@ -38,6 +38,11 @@ store/
 ├── scripts/
 │   ├── build-msix.mjs     ← 打包脚本（核心）
 │   ├── generate-assets.mjs← 图标生成脚本
+│   ├── generate-hero-image.mjs ← 超级英雄图合成（1920×1080）
+│   ├── screenshot/        ←   商店截图实拍工具（CDP）
+│   │   ├── run.sh         ←     一键：启动应用 → 逐页截图 → 收尾
+│   │   ├── capture.mjs    ←     切页与截图逻辑
+│   │   └── cdp.mjs        ←     CDP 客户端（Node 22 内置 WebSocket）
 │   ├── toolchain.mjs      ← 工具链定位（Electron 缓存 / Windows SDK）
 │   └── png.mjs            ← 极简 PNG 编解码（无第三方依赖）
 ├── listing/               ← 商店页面文案
@@ -45,6 +50,8 @@ store/
 │   ├── 审核说明.md         ←   认证说明（certification notes）填写内容
 │   ├── 隐私政策.md         ←   隐私政策提交指引（正文在仓库根目录 PRIVACY.md）
 │   ├── 截图规范.md         ←   截图尺寸要求与取图清单
+│   ├── 截图说明.md         ← ★ 实拍截图清单与逐张提交文案（≤200 字符）
+│   ├── screenshots/       ← ★ 实拍截图素材（6 张应用截图 + 1 张超级英雄图）
 │   └── 更新说明.md         ←   每版提交注释模板
 └── docs/
     ├── 上架清单.md           ← ★ 从注册账号到提交通过的逐项打勾手册
@@ -74,6 +81,26 @@ node store/scripts/build-msix.mjs --build
 # 2) 重新打包（版本号自动同步进清单，四段式）
 node store/scripts/build-msix.mjs --build
 ```
+
+### 重拍商店截图（改了界面才需要）
+
+```bash
+# ① 实拍各功能页面 → store/listing/screenshots/01~06-*.png
+bash store/scripts/screenshot/run.sh
+
+# ② 由总览页合成超级英雄图 → 07-超级英雄图-1920x1080.png
+node store/scripts/generate-hero-image.mjs
+```
+
+> 截图是**实机拍摄**（1920×1080），不是设计稿 —— 商店策略 10.1.1 要求元数据
+> 准确反映产品，用概念图属违规。
+>
+> ⚠️ **CDP 端口只在启动它的那条命令的网络命名空间内监听**，
+> 所以「启动 → 等待 → 截图 → 收尾」必须在**同一条命令**内完成
+> （已封装在 `run.sh` 里），拆开跑会 `ECONNREFUSED`。
+>
+> 截图依赖本机已配置的真实云存储账号，否则列表页是空状态。
+> 逐张提交文案见 `store/listing/截图说明.md`。
 
 ### 本地安装测试（自动自签）
 
