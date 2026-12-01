@@ -13,6 +13,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'fs'
+import { execSync } from 'child_process'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { MIN_WINDOWS_BUILD, PRIVACY_POLICY_URL, SUPPORT_URL } from '../src/shared/appInfo'
@@ -547,4 +548,52 @@ test('受限功能说明覆盖 runFullTrust 审批要点且与包清单一致', 
   const checklist = read('store/docs/上架清单.md')
   assert.ok(checklist.includes('受限功能'), '上架清单未提及受限功能用途说明')
   assert.ok(checklist.includes('受限功能说明.md'), '上架清单未链接受限功能说明文档')
+})
+
+test('仓库内不残留指向临时目录的失效路径', () => {
+  // .tmp-cdp/ 是工作区的一次性目录，不在仓库内 —— 文档或脚本引用它
+  // 会让「换台机器按文档操作」直接失败（路径不存在）。
+  const tracked = execSync('git ls-files', { cwd: join(here, '..'), encoding: 'utf-8' })
+    .split('\n')
+    .filter(Boolean)
+
+  const offenders: string[] = []
+  for (const f of tracked) {
+    if (!/\.(md|mjs|cjs|ts|json|yml|sh)$/.test(f)) continue
+    // 排除本测试文件自身（断言字符串里就含 .tmp-cdp 字面量）
+    if (f === 'tests/storeMaterials.test.ts') continue
+    const p = join(here, '..', f)
+    if (!existsSync(p)) continue
+    const text = read(f)
+    if (text.includes('.tmp-cdp')) offenders.push(f)
+  }
+  assert.equal(
+    offenders.length,
+    0,
+    `以下文件仍引用不存在的临时目录 .tmp-cdp/：${offenders.join(', ')}`
+  )
+})
+
+test('UI 自检脚本存在且不含硬编码绝对路径', () => {
+  const p = 'store/scripts/verify/ui-check.mjs'
+  assert.ok(existsSync(join(here, '..', p)), `缺少 UI 自检脚本 ${p}`)
+  const text = read(p)
+
+  // 硬编码绝对路径会让脚本在别的机器上直接失效
+  assert.ok(
+    !/E:[/\\]data[/\\]workbuddy/.test(text),
+    `${p} 含硬编码绝对路径，换机器即失效`
+  )
+
+  // 期望版本号必须从 package.json 读取，不能写死
+  assert.ok(text.includes('package.json'), `${p} 未从 package.json 读取期望版本号`)
+  assert.ok(
+    !/v\d+\.\d+\.\d+/.test(text.replace(/v\$\{pkg\.version\}/g, '')),
+    `${p} 写死了版本号常量，升版后会误报`
+  )
+
+  // 检查项齐全
+  for (const item of ['version', 'copyright', 'email', 'render', 'tray']) {
+    assert.ok(text.includes(`async ${item}(`), `${p} 缺少检查项 ${item}`)
+  }
 })
