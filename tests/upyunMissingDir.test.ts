@@ -22,9 +22,11 @@ interface Call {
 }
 
 /** mock 又拍云 REST：目录集合决定 HEAD/GET 结果，记录所有请求 */
-function mockUpyun(options: { root404?: boolean; files?: Record<string, unknown[]> } = {}) {
+function mockUpyun(
+  options: { root404?: boolean; files?: Record<string, unknown[]>; existingDirs?: string[] } = {}
+) {
   const calls: Call[] = []
-  const dirs = new Set<string>()
+  const dirs = new Set<string>(options.existingDirs ?? [])
   const original = globalThis.fetch
 
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
@@ -148,6 +150,22 @@ test('上传前自动逐级建目录，且同一目录只建一次', async () =>
     assert.deepEqual(posts, ['/mybucket/test/', '/mybucket/test/sub/'], '两级目录各建一次，且第二次上传不重复建')
 
     assert.ok(m.calls.some((c) => c.method === 'PUT' && c.path === '/mybucket/test/sub/a.txt'), '文件应上传到正确落点')
+  } finally {
+    m.restore()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('目录本来就存在时只做 HEAD 确认，不会重复建目录', async () => {
+  const m = mockUpyun({ existingDirs: ['/mybucket/test/'] })
+  const dir = mkdtempSync(join(tmpdir(), 'upyun-diag-'))
+  const file = join(dir, 'a.txt')
+  writeFileSync(file, 'hello')
+  try {
+    const driver = new UpyunDriver(creds)
+    await driver.putObject('mybucket', 'test/a.txt', file)
+    assert.equal(m.calls.filter((c) => c.method === 'POST').length, 0, '目录已存在不应发创建请求')
+    assert.ok(m.calls.some((c) => c.method === 'HEAD' && c.path === '/mybucket/test/'), '应发 HEAD 确认')
   } finally {
     m.restore()
     rmSync(dir, { recursive: true, force: true })
