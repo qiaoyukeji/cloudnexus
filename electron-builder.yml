@@ -15,9 +15,28 @@ files:
   # 主进程按 app.getAppPath()/build/icon.png 取窗口图标，缺了会导致窗口无图标
   # （build 目录默认被 electron-builder 排除，此处显式重新纳入）
   - build/icon.png
-  # 注意：生产依赖（ali-oss / aws-sdk / cos / qiniu）由 electron-builder 独立收集，
-  # 不需要（也不应该）在 files 里显式写 node_modules/** —— 那会把 devDependencies
-  # 一并打包，体积暴涨。
+  #
+  # 生产依赖（ali-oss / qiniu / cos-nodejs-sdk-v5 / @aws-sdk/*）由 electron-builder
+  # 独立收集，不在这里列出 —— 绝不要写 node_modules/**（那会把 devDependencies 一并打包）。
+  #
+  # ── 体积优化：以下内容运行时用不到，排除后可省约 100 MB（未压缩体积）──────────
+  # 渲染层没有启用 externalizeDepsPlugin，vue / element-plus 已被 vite 全量打包进
+  # out/renderer/assets/*.js，运行时不会 require node_modules 里的副本
+  # （组件均为静态 import，:is 绑定的是组件对象而非字符串名，无动态加载）。
+  - "!node_modules/vue/**"
+  - "!node_modules/element-plus/**"
+  - "!node_modules/@element-plus/**"
+  - "!node_modules/@vue/**"
+  - "!node_modules/@vueuse/**"
+  # 构建期依赖：只在开发机上用得到，生产包一律不需要
+  - "!node_modules/typescript/**"
+  - "!node_modules/@babel/**"
+  # source map 与类型声明：仅供开发期调试，生产运行时用不到
+  - "!node_modules/**/*.map"
+  - "!node_modules/**/*.d.ts"
+  # 工具缓存目录（vite 依赖预构建缓存等）
+  - "!node_modules/.vite/**"
+  - "!node_modules/.cache/**"
 win:
   target:
     # nsis：标准安装包（可改安装目录）
@@ -40,4 +59,6 @@ portable:
   unpackDirName: cloudnexus
 npmRebuild: false
 # 本项目无原生模块（数据库用 Node 内置 node:sqlite），跳过 rebuild 可显著缩短打包时间
+# 打包后移除运行时用不到的 Electron 自带文件（dxcompiler.dll，仅 WebGPU 需要）
+afterPack: scripts/after-pack.cjs
 asar: true

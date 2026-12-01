@@ -171,8 +171,30 @@ winCodeSign / windows-kits-bundle 工具包，国内网络必然超时。
 
 ### 体积优化
 
-Electron 自带 55 个语言包共约 49MB，脚本只保留 `en-US` / `zh-CN` / `zh-TW`，
-打包体积从 184.6MB 降到 172.4MB。
+**① 语言包裁剪**：Electron 自带 55 个语言包共约 49MB，脚本只保留 `en-US` / `zh-CN` / `zh-TW`。
+
+**② 生产依赖瘦身**（`electron-builder.yml` 的 `files` 排除规则）：
+
+| 排除项 | 未压缩体积 | 为什么运行时不需要 |
+|---|---|---|
+| `typescript/**` | 22.5 MB | devDependency，只在开发机上有用 |
+| `element-plus/**` | 42.8 MB | 渲染层未被外部化，已由 vite 全量打包进 `out/renderer/assets/*.js` |
+| `vue/**`、`@vue/**`、`@vueuse/**`、`@element-plus/**` | 9.8 MB | 同上，组件均为静态 import |
+| `@babel/**`、`@vue/compiler-sfc/**` | 11.2 MB | 构建期依赖 |
+| `**/*.map`、`**/*.d.ts` | 40.4 MB | source map 与类型声明仅供开发期调试 |
+| `.vite/**`、`.cache/**` | 5.3 MB | 工具缓存 |
+
+**③ 移除 Electron 自带的 `dxcompiler.dll`**（24.6 MB）—— D3D12 的 HLSL 着色器编译器，
+仅 WebGPU/Dawn 编译着色器时才加载；本应用不使用 WebGPU。
+由 `scripts/after-pack.cjs`（electron-builder 的 `afterPack` 钩子）执行，
+**只允许删白名单内的文件**，且删失败只警告不影响打包。
+
+> ⚠️ **安全前提**：若将来给渲染层加上 `externalizeDepsPlugin`，
+> element-plus / vue 会变成运行时 require，此时**必须同步放开**②里的排除规则，
+> 否则应用启动即崩。`tests/packageSize.test.ts` 已锁定该前提。
+
+**效果**：`app.asar` 138.8 MB → 22.4 MB；MSIX 商店包 172.4 MB → **138.9 MB**（-19.4%）；
+便携版 114.6 MB → **102.6 MB**（-10.5%）。
 
 ---
 

@@ -111,9 +111,15 @@ test('electron-builder 配置含 portable 目标且产物名带版本号', () =>
     .split('\n')
     .filter((l) => /^\s*-\s/.test(l))
     .map((l) => l.replace(/^\s*-\s*/, '').trim())
+  // 只看「包含」规则：以 ! 开头的排除规则里出现 node_modules 是安全的瘦身手段
+  //（例如 !node_modules/typescript/** 正是为了不打进 devDependencies）
+  // 注意 YAML 列表项可能带引号：- "!node_modules/typescript/**" → 需先剥掉引号再判断
+  const isExcludeRule = (i: string): boolean =>
+    i.replace(/^['"]|['"]$/g, '').trim().startsWith('!')
+  const includeItems = listItems.filter((i) => !isExcludeRule(i))
   assert.ok(
-    !listItems.some((i) => i.includes('node_modules')),
-    `files 中不应显式包含 node_modules/**（会打进 devDependencies，体积暴涨），实际：${listItems.join('、')}`
+    !includeItems.some((i) => i.includes('node_modules')),
+    `files 中不应显式包含 node_modules/**（会打进 devDependencies，体积暴涨），实际：${includeItems.join('、')}`
   )
 
   // build/ 默认被 electron-builder 排除，但主进程要从中取窗口图标
