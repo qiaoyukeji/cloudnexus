@@ -8,7 +8,7 @@
       ${identityName}        包身份名（须与合作伙伴中心预留的「包/Identity/Name」完全一致）
       ${publisher}           发布者证书主题，形如 CN=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
       ${publisherDisplayName}发布者显示名
-      ${version}             四段式版本号，如 0.3.0.0（MSIX 要求 major.minor.build.revision）
+      ${version}             四段式版本号，如 1.2.1.0（MSIX 要求 major.minor.build.revision）
       ${applicationId}       应用 ID（字母数字与点号组合）
       ${displayName}         商店展示名
       ${description}         应用描述

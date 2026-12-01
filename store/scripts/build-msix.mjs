@@ -380,7 +380,7 @@ function computeThumbprint(der) {
   return path
 }
 
-/** 把 0.3.0 形式的版本号转成 MSIX 要求的四段式 0.3.0.0 */
+/** 把 1.2.1 形式的版本号转成 MSIX 要求的四段式 1.2.1.0 */
 function toMsixVersion(v) {
   const parts = String(v).split('.').map((n) => parseInt(n, 10) || 0)
   while (parts.length < 4) parts.push(0)
