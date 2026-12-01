@@ -32,6 +32,7 @@ import {
 } from '@shared/types'
 import { UpyunRestClient } from './upyun/rest'
 import { counterStream, errText, mimeFromExt, runWithConcurrency } from './util'
+import { normalizeRemotePrefix } from '@shared/remotePath'
 
 const S3_HOST = 'https://s3.api.upyun.com'
 const UPYUN_CAPS: DriverCaps = {
@@ -134,18 +135,27 @@ export class UpyunDriver implements IStorageDriver {
    * 列举对象（双通道）：
    * - REST 可用：delimiter='/' 单层 listDir；无 delimiter 递归走完整前缀；
    * - 仅 S3：ListObjectsV2（delimiter 单层 / continuation 递归分页）。
+   *
+   * ⚠️ REST 分支的前缀必须归一化（勿删）：
+   *   又拍云 REST 靠「路径是否以 / 结尾」区分目录与文件，且本驱动用
+   *   `prefix + 文件名` 拼接返回的 key —— 前缀缺尾斜杠会同时导致：
+   *     ① 请求路径 /bucket/docs 被当作文件 → HTTP 404（40400001）
+   *     ② 返回的 key 变成 "docsa.txt"（缺分隔符，与真实对象名对不上）
+   *   S3 分支是「字符串前缀」语义（"docs" 与 "docs/" 都合法），保持原样不归一化。
    */
   async listObjects(bucket: string, opts: ListOptions): Promise<ObjectPage> {
     const rest = this.rest
     const s3 = this.s3Client()
+    // REST 通道的目录前缀统一归一化（桶根为 ''，目录以 / 结尾）
+    const restPrefix = normalizeRemotePrefix(opts.prefix ?? '')
     if (opts.delimiter && s3) {
       return this.s3ListSingleLevel(bucket, opts)
     }
     if (opts.delimiter && rest) {
-      return this.restListSingleLevel(bucket, opts.prefix ?? '', opts.maxKeys ?? 500, opts.continuationToken)
+      return this.restListSingleLevel(bucket, restPrefix, opts.maxKeys ?? 500, opts.continuationToken)
     }
     // 递归（同步引擎 / 深度搜索）
-    if (rest) return this.restRecursive(bucket, opts.prefix ?? '')
+    if (rest) return this.restRecursive(bucket, restPrefix)
     if (s3) return this.s3Recursive(bucket, opts)
     throw new Error('又拍云：请在账号中填写操作员凭证或 S3 访问凭证')
   }
@@ -247,8 +257,13 @@ export class UpyunDriver implements IStorageDriver {
     const out: ObjectMeta[] = []
     const queue: string[] = [prefix]
     let scanned = 0
-    while (queue.length && scanned < 50000) {
+    // ⚠️ 遍历目录数也要设上限：scanned 只统计「文件」，若厂商返回的目录列表
+    // 里始终只有子目录（异常响应），scanned 永不增长 → 队列无限膨胀 → 内存爆掉。
+    // 这里对「已遍历的目录数」同样设限，保证递归必然收敛。
+    let visitedDirs = 0
+    while (queue.length && scanned < 50000 && visitedDirs < 20000) {
       const dir = queue.shift()!
+      visitedDirs++
       let iter: string | undefined
       do {
         const r = await rest.listDir(bucket, dir, iter, 1000)

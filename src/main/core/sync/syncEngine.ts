@@ -7,6 +7,7 @@ import { pipeline } from 'stream/promises'
 import { getDriver } from '../drivers/registry'
 import { listAllObjects } from '../drivers/listAll'
 import { conflictCopyKey, errText, runWithConcurrency, toLongPath } from '../drivers/util'
+import { joinRemoteKey, stripPrefix } from '@shared/remotePath'
 import { getSettings } from '../store/settings'
 import {
   loadSnapshot,
@@ -80,7 +81,7 @@ export class SyncEngine {
       onPage: (pageItems) => {
         for (const item of pageItems) {
           if (item.key.endsWith('/')) continue // 目录占位对象
-          const rel = prefix && item.key.startsWith(prefix) ? item.key.slice(prefix.length) : item.key
+          const rel = stripPrefix(item.key, prefix)
           if (!rel || rel.endsWith('/')) continue
           if (!filter.match(rel)) continue
           result.set(rel, {
@@ -269,7 +270,7 @@ export class SyncEngine {
       writeRunLog(runId, task.id, { ...entry, status, bytes, error })
       emitTaskEvent(TASK_CHANNELS.syncLog, { taskId: task.id, runId, entry: { ...entry, status, error } })
     }
-    const remoteKey = task.remotePrefix + entry.path
+    const remoteKey = joinRemoteKey(task.remotePrefix, entry.path)
     const localAbs = join(toLongPath(task.localDir), entry.path.replace(/\//g, '\\'))
 
     try {
