@@ -18,7 +18,10 @@ import { fileURLToPath } from 'url'
 import { MIN_WINDOWS_BUILD, PRIVACY_POLICY_URL, SUPPORT_URL } from '../src/shared/appInfo'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const read = (p: string): string => readFileSync(join(here, '..', p), 'utf-8')
+// 商店文档在 Windows 下以 CRLF 落盘，统一归一化为 LF，
+// 否则形如 /```\n/ 的行尾敏感断言会匹配不到任何内容。
+const read = (p: string): string =>
+  readFileSync(join(here, '..', p), 'utf-8').replace(/\r\n/g, '\n')
 const cfg = JSON.parse(read('store/store.config.json')) as {
   identityName: string
   publisher: string
@@ -262,6 +265,23 @@ test('上架清单文档覆盖包身份、隐私政策与语言三条硬约束',
   assert.ok(doc.includes('隐私政策'), '未说明隐私政策要求')
   assert.ok(doc.includes('zh-CN'), '未说明只提交中文一套文案与截图')
   assert.ok(doc.includes('--selfsign'), '未说明自签本地安装流程')
+})
+
+test('上架清单写明「税务/付款档案」阻塞提交时的处理路径', () => {
+  const doc = read('store/docs/上架清单.md')
+  // 报错的原文措辞必须出现在文档里，便于用户搜到
+  assert.ok(doc.includes('你需要更新你的税务信息和付款信息才能收费'), '未收录该提交阻塞报错原文')
+  // 官方入口路径：设置 → 帐户设置 → 付款和税务 → 付款和税务配置文件分配
+  for (const kw of ['帐户设置', '付款和税务配置文件分配', '税务档案', '付款档案']) {
+    assert.ok(doc.includes(kw), `未写明账户级税务/付款档案的入口或名称：${kw}`)
+  }
+  // 中国大陆可用的表单与付款方式
+  assert.ok(doc.includes('W-8BEN'), '未写明中国开发者应填写的美国税务表单')
+  assert.ok(doc.includes('PayPal'), '未写明中国支持的付款方式')
+  // 关键坑：档案建好不等于生效，必须分配给卖家 ID
+  assert.ok(doc.includes('分配'), '未说明税务/付款档案需分配给卖家 ID')
+  // 验证时长与免费应用仍会被卡住
+  assert.ok(doc.includes('48 小时'), '未说明税务/付款档案的验证时长')
 })
 
 test('store 配置有对应的 JSON Schema 且未留悬空引用', () => {
