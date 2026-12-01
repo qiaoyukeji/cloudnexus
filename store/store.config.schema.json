@@ -37,8 +37,14 @@
     },
     "displayName": {
       "type": "string",
-      "description": "商店展示名",
+      "description": "清单 Package/Properties/DisplayName。必须与合作伙伴中心「管理应用名称预留」中已预留的名字逐字符完全一致（含空格），否则上传即被拒",
       "maxLength": 50
+    },
+    "reservedDisplayNames": {
+      "type": "array",
+      "description": "合作伙伴中心已预留的应用名称清单。displayName 必须是其中之一；预留新名后在此登记，打包脚本据此做前置校验",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
     },
     "description": {
       "type": "string",
