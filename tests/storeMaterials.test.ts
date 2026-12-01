@@ -12,7 +12,7 @@
 //   · MSIX 就绪检查清单：清单 schema、能力声明、包身份
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, readFileSync, readdirSync } from 'fs'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { MIN_WINDOWS_BUILD, PRIVACY_POLICY_URL, SUPPORT_URL } from '../src/shared/appInfo'
@@ -430,4 +430,61 @@ test('商店文案与手册中的显示名称与已预留名一致（无空格�
     guide.includes('未保留的显示名称') || guide.includes('不是您保留的名称'),
     '转换手册的驳回速查表未收录「显示名称未保留」这一错误'
   )
+})
+
+test('商店截图素材齐备且符合微软规格（尺寸/格式/数量）', () => {
+  const dir = join(here, '..', 'store', 'listing', 'screenshots')
+  assert.ok(existsSync(dir), '缺少截图素材目录 store/listing/screenshots')
+
+  const shots = readdirSync(dir).filter((f) => f.endsWith('.png'))
+  assert.ok(shots.length >= 4, `应用截图至少 4 张，当前 ${shots.length} 张`)
+  assert.ok(shots.length <= 10, `应用截图最多 10 张，当前 ${shots.length} 张`)
+
+  // 桌面设备家族最低 1366×768；本次统一 1920×1080（16:9）
+  for (const f of shots) {
+    const buf = readFileSync(join(dir, f))
+    const w = buf.readUInt32BE(16)
+    const h = buf.readUInt32BE(20)
+    assert.ok(w >= 1366 && h >= 768, `${f} 尺寸 ${w}×${h} 低于微软要求的 1366×768`)
+    assert.ok(buf.length <= 50 * 1024 * 1024, `${f} 超过单张 50MB 上限`)
+    // PNG 签名校验
+    assert.deepEqual(
+      [...buf.subarray(0, 8)],
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+      `${f} 不是合法 PNG`
+    )
+  }
+
+  // 超级英雄图必须存在（商店首页大图，单独字段上传）
+  const hero = shots.find((f) => f.includes('超级英雄图'))
+  assert.ok(hero, '缺少超级英雄图（1920×1080）')
+
+  // 1:1 磁贴图标 300×300 —— 商店详情页主图
+  const tile = join(here, '..', 'store', 'assets', 'Square150x150Logo.scale-200.png')
+  assert.ok(existsSync(tile), '缺少 300×300 磁贴图标')
+  const tb = readFileSync(tile)
+  assert.equal(tb.readUInt32BE(16), 300, '磁贴图标宽度不是 300')
+  assert.equal(tb.readUInt32BE(20), 300, '磁贴图标高度不是 300')
+})
+
+test('截图说明文档覆盖每张截图且描述不超 200 字符', () => {
+  const dir = join(here, '..', 'store', 'listing', 'screenshots')
+  const shots = readdirSync(dir).filter((f) => f.endsWith('.png') && !f.includes('超级英雄图'))
+  const doc = read('store/listing/截图说明.md')
+
+  // 逐张截图都要有对应的说明段落
+  for (const f of shots) {
+    const base = f.replace(/\.png$/, '')
+    assert.ok(doc.includes(base), `截图说明未覆盖：${f}`)
+  }
+
+  // 说明文字长度限制：抽取所有围栏代码块，逐块检查字符数
+  const blocks = [...doc.matchAll(/```\n([\s\S]*?)```/g)].map((m) => m[1].trim())
+  assert.ok(blocks.length >= shots.length, '截图说明段落数量不足')
+  for (const b of blocks) {
+    assert.ok(b.length <= 200, `截图说明超过 200 字符（当前 ${b.length}）：${b.slice(0, 30)}…`)
+  }
+
+  // 审核重点页必须单独配说明
+  assert.ok(doc.includes('隐私与数据'), '截图说明未覆盖「隐私与数据」页（审核重点）')
 })

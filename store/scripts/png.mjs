@@ -67,13 +67,18 @@ export function decodePng(buf) {
   }
 
   if (bitDepth !== 8) throw new Error(`暂只支持 8bit 位深，当前为 ${bitDepth}`)
-  if (colorType !== 6) throw new Error(`暂只支持 RGBA（colorType 6），当前为 ${colorType}`)
+  // colorType：0=灰度、2=RGB、4=灰度+A、6=RGBA
+  // 统一转成 RGBA 输出 —— 后续合成逻辑只认 RGBA。
+  if (![0, 2, 4, 6].includes(colorType)) {
+    throw new Error(`暂只支持 灰度/RGB/RGBA（colorType 0/2/4/6），当前为 ${colorType}`)
+  }
   if (interlace !== 0) throw new Error('暂不支持隔行（Adam7）图像')
 
   const raw = inflateSync(Buffer.concat(idatParts))
-  const bpp = 4
+  const srcChannels = colorType === 0 ? 1 : colorType === 2 ? 3 : colorType === 4 ? 2 : 4
+  const bpp = srcChannels
   const stride = width * bpp
-  const out = Buffer.alloc(height * stride)
+  const src = Buffer.alloc(height * stride)
 
   // 逐行反滤波（PNG 的 5 种 filter 类型）
   let pos = 0
@@ -81,8 +86,8 @@ export function decodePng(buf) {
     const filter = raw[pos++]
     const line = raw.subarray(pos, pos + stride)
     pos += stride
-    const cur = out.subarray(y * stride, (y + 1) * stride)
-    const prev = y > 0 ? out.subarray((y - 1) * stride, y * stride) : null
+    const cur = src.subarray(y * stride, (y + 1) * stride)
+    const prev = y > 0 ? src.subarray((y - 1) * stride, y * stride) : null
 
     for (let x = 0; x < stride; x++) {
       const a = x >= bpp ? cur[x - bpp] : 0
@@ -107,6 +112,30 @@ export function decodePng(buf) {
         default: throw new Error(`未知的 PNG filter 类型：${filter}`)
       }
       cur[x] = value & 0xff
+    }
+  }
+
+  // 统一展开为 RGBA8
+  const out = Buffer.alloc(height * width * 4)
+  for (let i = 0; i < width * height; i++) {
+    const si = i * srcChannels
+    const di = i * 4
+    if (srcChannels === 1) {
+      out[di] = out[di + 1] = out[di + 2] = src[si]
+      out[di + 3] = 255
+    } else if (srcChannels === 2) {
+      out[di] = out[di + 1] = out[di + 2] = src[si]
+      out[di + 3] = src[si + 1]
+    } else if (srcChannels === 3) {
+      out[di] = src[si]
+      out[di + 1] = src[si + 1]
+      out[di + 2] = src[si + 2]
+      out[di + 3] = 255
+    } else {
+      out[di] = src[si]
+      out[di + 1] = src[si + 1]
+      out[di + 2] = src[si + 2]
+      out[di + 3] = src[si + 3]
     }
   }
 
