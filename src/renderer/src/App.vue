@@ -63,7 +63,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell tech-canvas">
     <!-- 左侧导航栏：可展开为带文字与分组的面板（收起时仅图标） -->
     <nav class="nav-rail" :class="{ expanded: store.navExpanded }">
       <div class="rail-top">
