@@ -152,7 +152,18 @@ export class UpyunRestClient {
     }
   }
 
-  /** 简单上传：PUT + Content-MD5（base64）服务端完整性校验（需求 6.3.6）；两遍法：先算 MD5 再流式上传 */
+  /**
+   * 简单上传：PUT + Content-MD5 服务端完整性校验（需求 6.3.6）；两遍法：先算 MD5 再流式上传。
+   *
+   * ⚠️ 两个请求头是硬性要求，缺一个都会上传失败（勿删）：
+   *   1. `Content-MD5` 必须是 **32 位小写 hex**。又拍云认证文档明确「所有计算的 MD5 值，
+   *      格式均是 32 位小写」，示例 `7ac66c0f148de9519b8bd264312c4d64`。
+   *      传 base64（24 字符）会被判为 MD5 不匹配 → 400 40000006。
+   *      （注意：这与 OSS / AWS S3 的 Content-MD5 用 base64 相反，别照搬。）
+   *   2. 必须显式带 `Content-Length`。fetch 以 ReadableStream 为 body 时默认走
+   *      `Transfer-Encoding: chunked`，而又拍云**不支持 chunked 上传**
+   *      （错误码 40000011）；同时签名串里的 CONTENT_LENGTH 也须与请求头一致。
+   */
   async putFile(
     bucket: string,
     key: string,
@@ -166,13 +177,16 @@ export class UpyunRestClient {
   ): Promise<void> {
     const size = statSync(localPath).size
     const path = `/${bucket}/${key.replace(/^\/+/, '')}`
-    const contentMd5 = await md5FileBase64(localPath)
+    const contentMd5 = await md5FileHex(localPath)
     const counter = counterStream((n) => opts?.onProgress?.(n, size), 300)
     // 上传限速：把文件流经令牌桶包装后再交给 fetch
     const source = createReadStream(localPath).pipe(counter)
     const stream = opts?.throttle ? source.pipe(opts.throttle.wrapStream()) : source
     const headers = this.authHeaders('PUT', path, size, {
       'Content-Type': opts?.mimeType ?? 'application/octet-stream',
+      // 见上方说明：又拍云不接受 chunked，且与签名中的 CONTENT_LENGTH 须一致
+      'Content-Length': String(size),
+      // 32 位小写 hex（不是 base64）
       'Content-MD5': contentMd5
     })
     const res = await fetch(`https://${REST_HOST}${encodePath(path)}`, {
@@ -393,13 +407,17 @@ export class UpyunRestClient {
   }
 }
 
-/** 流式计算文件 MD5（base64，Content-MD5 头格式） */
-async function md5FileBase64(localPath: string): Promise<string> {
+/**
+ * 流式计算文件 MD5，输出 **32 位小写 hex**。
+ * 又拍云的 Content-MD5 头与签名里的 MD5 一律用此格式（官方文档明确「32 位小写」）；
+ * 与 OSS / AWS S3 要求的 base64 不同，勿改成 digest('base64')。
+ */
+async function md5FileHex(localPath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = createHash('md5')
     const stream = createReadStream(localPath)
     stream.on('data', (c: string | Buffer) => hash.update(c))
-    stream.on('end', () => resolve(hash.digest('base64')))
+    stream.on('end', () => resolve(hash.digest('hex')))
     stream.on('error', reject)
   })
 }
