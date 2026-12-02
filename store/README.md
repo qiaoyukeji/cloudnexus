@@ -72,7 +72,7 @@ node store/scripts/generate-assets.mjs
 node store/scripts/build-msix.mjs --build
 ```
 
-产物：`dist/msix/云枢CloudNexus-1.2.1.0.msix`
+产物：`dist/msix/云枢CloudNexus-<版本号>.0.msix`（版本号取自 `package.json`，如 `1.2.8` → `云枢CloudNexus-1.2.8.0.msix`）
 
 ### 每次发新版本
 
@@ -122,7 +122,7 @@ node store/scripts/build-msix.mjs --build --selfsign
 安装：
 
 ```powershell
-Add-AppxPackage -Path ".\云枢CloudNexus-1.2.1.0.msix"
+Add-AppxPackage -Path ".\云枢CloudNexus-<版本号>.0.msix"
 ```
 
 也可以用自己的证书：
@@ -149,7 +149,7 @@ node store/scripts/build-msix.mjs --sign
 `package.json` 的 `version` 是唯一真相。打包时自动转成 MSIX 要求的四段式：
 
 ```
-1.2.1  →  1.2.1.0
+1.2.8  →  1.2.8.0
 ```
 
 改一处即可，代码、文档、MSIX 清单全部同步。

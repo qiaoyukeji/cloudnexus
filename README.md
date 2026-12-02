@@ -37,6 +37,7 @@
 | 任务面板 | **常驻底部**（可收起）、上传/下载统一队列、简洁进度条、**失败项红色高亮置顶可见**、暂停/取消/重试、任务持久化重启恢复 |
 | 桌面化细节 | **底部状态栏**（当前账号/Bucket、任务运行/失败、聚合速度、版本）、**系统托盘常驻**（Windows 右下角通知区域：单击显示/隐藏窗口、右键菜单「关于 / 问题反馈 / 退出」；关闭窗口默认最小化到托盘，后台定时同步与文件监听不中断）、**关于对话框**（版本/开源地址/版权/问题反馈邮箱）、**侧栏可折叠**、**首次启动功能导览页**（设置页可重置）、细滚动条（去浏览器感） |
 | 厂商能力 | 归档恢复（阿里/腾讯/七牛）、又拍云用量查询（原生 REST）、**腾讯云统计（云监控 GetMonitorData，TC3 签名）**、预签名有效期按厂商上限收敛 |
+| 界面与架构 | **科技感双主题界面**（玻璃拟态 / 冷色光晕 / 渐变标题 / 克制动效）、**右侧详情图片缩略预览 + 就近操作**、**cloudkit 可复用多云中间层**（接新云只改一层，外部程序可复用） |
 
 ## 快速开始
 
@@ -115,48 +116,62 @@ npm run dist:msix      # 未签名商店包 → dist/msix/云枢_CloudNexus-<版
 ## 质量基线
 
 - `npm run typecheck`：主进程 tsc + 渲染层 vue-tsc 双端严格类型检查
-- `npm test`：169 个单元测试（三方对比 / 过滤规则 / qetag / CRC64-XZ 向量 / 账号包加密 / **分页游标透传** / **下载续传基准** / **七牛时间戳量纲** / **IPC 通道白名单** / **日志脱敏** / **限速器令牌桶** / **超时兜底** / **异步扫描排除规则** / **冲突副本命名** / **OSS 响应头读取** / **七牛下载签名** / **版本号单一来源** / **托盘与版权信息** / **商店合规契约** / **上架材料合规契约**）
-- 应用启动冒烟：窗口、数据库迁移、调度器/监听器加载无报错
+- `npm test`：**221 个单元测试**（三方对比 / 过滤规则 / qetag / CRC64-XZ 向量 / 账号包加密 / **分页游标透传** / **下载续传基准** / **七牛时间戳量纲** / **IPC 通道白名单** / **日志脱敏** / **限速器令牌桶** / **超时兜底** / **异步扫描排除规则** / **冲突副本命名** / **OSS 响应头读取** / **七牛下载签名** / **版本号单一来源** / **托盘与版权信息** / **商店合规契约** / **上架材料合规契约** / **cloudkit 分层契约** / **又拍云目录与 MD5** / **COS putObject Body**）
+- 应用启动冒烟：窗口、数据库迁移、调度器/监听器加载无报错；实机 UI 自检 5/5（版本 / 版权 / 邮箱 / 渲染 / 托盘）
+- **四厂商真机全链路闭环**：OSS / COS / Kodo / 又拍云均完成列举 → 上传 → 下载 MD5 校验 → 删除实测，同步任务 preview 无差异
 
 ## 技术栈与 UI 风格
 
-Electron 45 + TypeScript 5 + **Vue 3.5 + Element Plus 2**（渲染层由 React 迁移至 Vue，主进程与 IPC 契约不变）；
-主进程 node:sqlite（零原生编译依赖）；驱动层：ali-oss / cos-nodejs-sdk-v5 / **七牛官方 qiniu SDK** / AWS S3 兼容（又拍云，path-style + SigV4）。
+Electron 45 + TypeScript 5 + **Vue 3.5 + Element Plus 2** + **TailwindCSS 4**（utility 层，仅 theme + utilities，
+不启用 preflight 以保留 Element Plus 深度定制）；主进程 node:sqlite（零原生编译依赖）；
+驱动层：ali-oss / cos-nodejs-sdk-v5 / **七牛官方 qiniu SDK** / 又拍云原生 REST。
 
-UI 对标 Everything / WinSCP：系统默认无衬线字体、12px 基准字号（贴近 Windows 原生）、低饱和蓝主色、
-辅助色仅用于状态（成功绿 / 警告橙 / 失败红）、克制的边框与留白、极少动画——优先信息密度与操作效率，长时间使用不视觉疲劳。
+UI 是「高密度工作台 + 克制科技感」：12px 基准字号贴近 Windows 原生，深空网格背景与冷色光晕做底，
+玻璃拟态卡片、辉光描边、渐变标题与状态点脉冲做点缀；动效只用于入场错落与状态反馈，
+导航与按钮保留即时响应。明暗双主题可切换，长时间使用不视觉疲劳。右侧详情面板支持图片缩略预览与就近操作。
 
 ## 安全
 
 - 凭据经 Windows DPAPI（Electron safeStorage，CurrentUser 作用域）加密落盘，明文永不持久化；
 - 所有请求直连厂商存储 API，无中转服务；日志与错误信息不含明文 AK/SK；
 - 高危操作（批量删除、镜像删除、删除传播）二次确认 + 主进程文件日志留痕；首次同步零删除保护；
-- **IPC 通道白名单**：渲染层只能调用 57 个已登记通道，未登记通道在 preload 与主进程两侧均被拒绝；
+- **IPC 通道白名单**：渲染层只能调用 **58 个请求通道 + 5 个事件通道**，未登记通道在 preload 与主进程两侧均被拒绝；
 - **日志脱敏**：写入前统一抹除 AK / SK / 口令 / Token，日志按天分文件、超限轮转、保留 7 天；主进程未捕获异常会留痕并退出。
 
 ## 代码结构
 
 ```
-src/shared/types.ts        统一类型与 IPC 契约（ObjectMeta/IStorageDriver/任务/同步/预览）
+cloudkit/src/              【多云对接中间层】可独立复用，不依赖 Electron / Vue / 应用状态
+  contracts.ts             驱动契约类型与常量（唯一来源）
+  remotePath.ts            云端路径语义（目录 prefix 以 / 结尾，桶根为空串）
+  util.ts / listAll.ts     错误识别（跨厂商 404）/ 全量分页
+  drivers/                 OSS / COS / Kodo / Upyun 四家驱动 + 可插拔注册表
+src/shared/types.ts        统一类型与 IPC 契约；驱动契约从 cloudkit 再导出
 src/shared/ipcChannels.ts  IPC 通道白名单（preload 与主进程共用）
 src/shared/urlPolicy.ts    外部链接安全策略（仅 http/https，拒绝内网地址）
 src/main/
   index.ts                 主进程入口（DB/日志/调度器/监听器/窗口 + 崩溃兜底）
-  ipc.ts                   IPC 全量接线（57 通道 + 白名单校验）
-  core/drivers/            驱动抽象 + OSS/COS/Kodo(官方SDK)/Upyun(S3) 驱动 + 全量分页工具
+  ipc.ts                   IPC 全量接线（58 请求 + 5 事件通道 + 白名单校验）
+  core/drivers/            薄兼容层（实现已迁至 cloudkit，保留原导入路径）
   core/store/              node:sqlite（账号/设置/传输任务/同步快照/日志 + 迁移）
   core/transfer/           上传/下载队列（分片断点续传/并发/令牌桶限速）
   core/sync/               同步引擎/快照/三方对比/过滤/调度器/文件监听
   core/logging/            文件日志（分级 / 轮转 / 脱敏）
 src/renderer/src/          Vue 3 UI（三栏工作台 + 常驻任务面板；SFC + <script setup>）
-  views/                   FilesView / SyncView / SettingsView / WelcomeView
+  views/                   OverviewView / FilesView / SyncView / SettingsView / WelcomeView
   components/              AccountModal / PreviewModal / LinkModals / TaskPanel / RightPanel / StatusBar
-tests/                     纯逻辑与契约单元测试（69 例）
+  styles/tech.css          Tailwind utility 层 + 科技感视觉令牌与动效
+tests/                     纯逻辑与契约单元测试（221 例，含 cloudkit 分层契约）
 ```
+
+三层分工：**展示层** `src/renderer/` 只发 IPC；**中间层** `cloudkit/` 收敛四家驱动的共性契约与踩坑
+（又拍云目录实体 / MD5 hex、COS putObject Body、跨厂商 headObject 误判、路径尾斜杠），外部程序可直接
+`import { createDriver } from '@cloudnexus/cloudkit'` 复用；**系统层** `src/main/core/` 负责 SQLite、
+DPAPI、传输队列、同步引擎与日志。接入新云只需在 cloudkit 实现 `IStorageDriver` 并注册一行。
 
 ## 已知限制
 
-- **尚未做四厂商真机全链路联调**：本版本经类型检查、69 项单元测试与代码级验证，接入真实 AK/SK 后仍需按「列举 → 上传 → 下载 → 校验」清单逐家回归（重点：腾讯云 COS 下载链路、七牛目录结构与时间戳与分片上传、又拍云 REST 上传）；
+- **四厂商已完成真实闭环验证**：OSS / COS / Kodo / 又拍云均按「列举 → 上传 → 下载 MD5 校验 → 删除」实测通过，同步任务 preview 无差异；后续新增厂商需按同一清单回归；
 - 代理设置作用于 Chromium 会话层；SDK 的 Node 直连请求暂不受代理影响（驱动级代理待三期后续评估）；
 - 上传限速对四厂商的普通上传均生效，但分片大文件上传由厂商 SDK 自行读流实现，不受限速约束；
 - 七牛已接通分片 v2（putFileV2，支持断点续传），但七牛未开放「未完成分片任务」的列举接口，碎片清理对其不可用（OSS / COS / 又拍云可用）；归档恢复仅阿里/腾讯/七牛支持；

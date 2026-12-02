@@ -260,7 +260,7 @@ node scripts/build-portable.mjs --bump major
 版本号**唯一来源**是 `package.json` 的 `version`；`--bump` 会连 `package-lock.json` 一起改，避免 `npm ci` 报锁文件过期。产物：
 
 ```
-dist/云枢-1.2.6-便携版.exe     约 102.6 MB   双击即用
+dist/云枢-1.2.8-便携版.exe     约 102.6 MB   双击即用
 ```
 
 体积做过一轮瘦身：`electron-builder.yml` 的 `files` 排除已内联进 renderer 的 `vue` / `element-plus`、构建期依赖与 source map，`afterPack` 钩子移除运行时用不到的 `dxcompiler.dll`（24.6 MB，仅 WebGPU 需要）。`app.asar` 从 138.8 MB 降到 22.4 MB，便携版从 114.6 MB 降到 102.6 MB。
