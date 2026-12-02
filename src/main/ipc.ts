@@ -397,6 +397,21 @@ export function registerIpc(ctx: IpcContext): void {
     }
   )
 
+  /**
+   * 删除单条任务记录。只允许删除已结束的任务：
+   * removeTasks 是裸删，若删掉仍在运行/排队的任务，传输管理器会拿到不存在的任务，
+   * 状态更新无处落库（表现为「进度条消失但传输还在跑」）。
+   */
+  handle('task:delete', (p: { id: string }) => {
+    const t = listTasks().find((x) => x.id === p.id)
+    if (!t) throw new Error('任务不存在')
+    if (!['success', 'failed', 'canceled', 'skipped'].includes(t.status)) {
+      throw new Error('只能删除已结束的任务；请先取消或等待该任务完成')
+    }
+    removeTasks([p.id])
+    return true
+  })
+
   handle('tasks:clearFinished', () => {
     const ids = listTasks()
       .filter((t) => ['success', 'failed', 'canceled', 'skipped'].includes(t.status))
