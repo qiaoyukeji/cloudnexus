@@ -8,6 +8,7 @@ export default defineConfig({
     resolve: {
       alias: {
         '@shared': resolve(__dirname, 'src/shared'),
+        '@cloudkit': resolve(__dirname, 'cloudkit/src'),
         '@main': resolve(__dirname, 'src/main')
       }
     }
@@ -15,7 +16,7 @@ export default defineConfig({
   preload: {
     plugins: [externalizeDepsPlugin()],
     resolve: {
-      alias: { '@shared': resolve(__dirname, 'src/shared') }
+      alias: { '@shared': resolve(__dirname, 'src/shared'), '@cloudkit': resolve(__dirname, 'cloudkit/src') }
     }
   },
   renderer: {
@@ -23,6 +24,7 @@ export default defineConfig({
     resolve: {
       alias: {
         '@shared': resolve(__dirname, 'src/shared'),
+        '@cloudkit': resolve(__dirname, 'cloudkit/src'),
         '@renderer': resolve(__dirname, 'src/renderer/src')
       }
     }

@@ -5,12 +5,12 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Upload, Download, FolderAdd, Delete, Link, CopyDocument, Refresh, Plus,
   View, Lightning, PieChart, DeleteFilled, Search, Document, ArrowRight, Edit,
-  MoreFilled, ArrowDown, List, Grid
+  MoreFilled, ArrowDown, List, Grid, Folder, Picture, Files, FolderOpened
 } from '@element-plus/icons-vue'
 import { call, fmtSize, fmtTime } from '../api'
 import { store } from '../store'
 import {
-  DEFAULT_SETTINGS, VENDOR_LABELS,
+  DEFAULT_SETTINGS, VENDOR_LABELS, previewKindByExt,
   type AccountView, type BatchUrlItem, type BucketInfo, type BucketStat,
   type ConflictPolicy, type ObjectMeta, type ObjectPreview
 } from '@shared/types'
@@ -20,6 +20,20 @@ import LinkModals from '../components/LinkModals.vue'
 import RightPanel from '../components/RightPanel.vue'
 
 interface Row { key: string; name: string; isDir: boolean; size?: number; mtime?: string; storageClass?: string }
+
+/** 行类型图标：目录 / 图片 / 归档 / 通用文件，用色彩区分但不喧宾夺主 */
+function rowIcon(r: Row): typeof Folder {
+  if (r.isDir) return Folder
+  if (previewKindByExt(r.key) === 'image') return Picture
+  if (r.storageClass === 'Archive' || r.storageClass === 'DeepArchive') return Lightning
+  return Document
+}
+function rowIconClass(r: Row): string {
+  if (r.isDir) return 'rk-dir'
+  if (previewKindByExt(r.key) === 'image') return 'rk-img'
+  if (r.storageClass === 'Archive' || r.storageClass === 'DeepArchive') return 'rk-archive'
+  return 'rk-file'
+}
 
 const accounts = ref<AccountView[]>([])
 const buckets = reactive<Record<string, BucketInfo[]>>({})
@@ -179,6 +193,7 @@ const groups = computed(() => {  const g = new Map<string, AccountView[]>()
     accs,
     children: accs.map((a) => ({
       key: `acc:${a.id}`,
+      vendor: a.vendor,
       label: `${VENDOR_LABELS[a.vendor]} · ${a.name}`,
       children: (buckets[a.id] ?? []).map((b) => ({ key: `bucket:${a.id}:${b.name}`, label: b.name, leaf: true }))
     }))
@@ -324,6 +339,21 @@ ${keys.slice(0, 5).join('\n')}${keys.length > 5 ? `\n... 等 ${keys.length} 个`
   await call('objects:delete', { accountId: selAccountId.value, bucket: selBucket.value, keys })
   ElMessage.success(`已删除 ${keys.length} 个对象`)
   clearSelection()
+  await refresh()
+}
+
+/** 详情面板单对象删除：复用批量删除的二次确认与刷新链路 */
+async function deleteByKey(key: string): Promise<void> {
+  if (!selAccountId.value || !selBucket.value) return
+  await ElMessageBox.confirm(
+    `将永久删除「${key}」（不可恢复）。`,
+    '高危操作：删除对象',
+    { type: 'error', confirmButtonText: '确认删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' }
+  )
+  await call('objects:delete', { accountId: selAccountId.value, bucket: selBucket.value, keys: [key] })
+  ElMessage.success('已删除')
+  store.selectedObject = null
+  store.rightPanelCollapsed = true
   await refresh()
 }
 
@@ -666,7 +696,8 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
         @node-contextmenu="onNodeContextMenu"
       >
         <template #default="{ data }">
-          <span style="display: flex; align-items: center; gap: 2px; min-width: 0">
+          <span style="display: flex; align-items: center; gap: 6px; min-width: 0">
+            <span v-if="data.vendor" class="vendor-dot" :class="data.vendor" :title="data.vendor" />
             <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ data.label }}</span>
             <span
               v-if="String(data.key).startsWith('acc:')"
@@ -847,8 +878,11 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
         <el-table-column type="selection" width="34" fixed="left" :selectable="(r: Row) => !r.isDir" />
         <el-table-column label="名称" min-width="220" fixed="left" show-overflow-tooltip>
           <template #default="{ row }">
-            <a v-if="row.isDir" class="u-pointer" @click.stop="enterDir(row.key.slice(4))">{{ row.name }}</a>
-            <span v-else>{{ row.name }}</span>
+            <span class="row-name">
+              <el-icon class="row-kind" :class="rowIconClass(row)" :size="15"><component :is="rowIcon(row)" /></el-icon>
+              <a v-if="row.isDir" class="u-pointer" @click.stop="enterDir(row.key.slice(4))">{{ row.name }}</a>
+              <span v-else>{{ row.name }}</span>
+            </span>
           </template>
         </el-table-column>
         <el-table-column label="大小" width="88">
@@ -880,7 +914,7 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
           </el-table-column>
           <template #empty>
             <div class="empty-state">
-              <div class="empty-ico">🗂</div>
+              <div class="empty-ico"><el-icon :size="34"><FolderOpened /></el-icon></div>
               <div>{{ selBucket ? '当前目录为空' : '请先在左侧选择一个 Bucket 空间' }}</div>
               <div class="sub-text">
                 {{ selBucket ? '可把文件直接拖进窗口，或用上方「上传 / 上传文件夹」' : '账号树会列出该账号下的所有空间' }}
@@ -905,12 +939,12 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
             class="tile"
             @click="r.isDir ? enterDir(r.key.slice(4)) : openPreview(r.key)"
           >
-            <div class="tile-ico">{{ r.isDir ? '📁' : '📄' }}</div>
+            <div class="tile-ico"><el-icon :size="28" :class="rowIconClass(r)"><component :is="rowIcon(r)" /></el-icon></div>
             <div class="tile-name" :title="r.name">{{ r.name }}</div>
             <div class="tile-meta">{{ r.isDir ? '目录' : fmtSize(r.size) }}</div>
           </div>
           <div v-if="!rows.length" class="empty-state u-span-all">
-            <div class="empty-ico">🗂</div>
+            <div class="empty-ico"><el-icon :size="34"><FolderOpened /></el-icon></div>
             <div>当前目录为空</div>
             <div class="sub-text">可拖拽文件到此处上传，或用上方「上传 / 上传文件夹」</div>
           </div>
@@ -921,8 +955,12 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
       </div>
     </div>
 
-    <!-- 右：属性 / 任务详情 -->
-    <RightPanel />
+    <!-- 右：属性 / 任务详情（操作事件复用本页既有逻辑，不在面板里重复实现） -->
+    <RightPanel
+      @download="(k: string) => { selection = [{ key: k, name: '', isDir: false }]; void downloadSelected() }"
+      @delete="deleteByKey"
+      @zoom="openPreview"
+    />
 
     <!-- 树节点右键上下文菜单：按真实操作链路直接给出该账号 / 空间的下一步动作 -->
     <Transition name="panel-drop">
@@ -1045,4 +1083,13 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 文件行：类型图标 + 名称（现代客户端的通用做法，配色沿用云枢令牌） */
+.row-name { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; }
+.row-name > a, .row-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-kind { flex: 0 0 auto; }
+.row-kind.rk-dir { color: var(--c-primary); }
+.row-kind.rk-img { color: var(--c-success); }
+.row-kind.rk-archive { color: var(--c-warning); }
+.row-kind.rk-file { color: var(--c-text-sub); }
 </style>

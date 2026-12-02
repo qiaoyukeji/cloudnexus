@@ -109,6 +109,55 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* ============================================================
+   设计令牌 v5 —— 视觉现代化
+   学习主流桌面客户端的通用做法（更大圆角、层次化表面、清晰状态），
+   保留云枢自身的品牌蓝与高密度工作台定位，不套用任何竞品配色/布局。
+   ============================================================ */
+:root {
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  /* 层次化表面：页面底 → 面板 → 抬升卡 */
+  --surface-page: var(--c-bg);
+  --surface-panel: var(--c-panel);
+  --surface-raised: var(--c-panel);
+  /* 厂商标识色（品牌内已有四色圆点，这里只用于账号树） */
+  --vendor-oss: #ff6a00;
+  --vendor-cos: #2e9bff;
+  --vendor-kodo: #e8425d;
+  --vendor-upyun: #8b5cf6;
+}
+
+.el-button { border-radius: var(--radius-sm) !important; }
+.el-input__wrapper, .el-select__wrapper { border-radius: var(--radius-sm) !important; }
+.card, .form-card, .task-card, .object-card { border-radius: var(--radius-lg) !important; }
+.el-dialog { border-radius: var(--radius-lg) !important; }
+
+/* 主按钮：更饱满但不过度投影 */
+.el-button--primary {
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--c-primary) 28%, transparent);
+  font-weight: 500;
+}
+
+/* 左侧账号树：厂商色标 + 卡片化节点 */
+.vendor-dot { width: 7px; height: 7px; border-radius: 999px; flex: 0 0 7px; }
+.vendor-dot.oss { background: var(--vendor-oss); }
+.vendor-dot.cos { background: var(--vendor-cos); }
+.vendor-dot.kodo { background: var(--vendor-kodo); }
+.vendor-dot.upyun { background: var(--vendor-upyun); }
+
+/* 分段视图切换：一组胶囊，语义清晰 */
+.view-toggle {
+  border-radius: var(--radius-sm) !important;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.view-toggle-active {
+  background: color-mix(in srgb, var(--c-primary) 12%, transparent) !important;
+  color: var(--c-primary) !important;
+}
+
+
 /* 数字统一等宽对齐（大小/速度列），提升表格可读性 */
 .el-table, .statusbar, .sub-text { font-variant-numeric: tabular-nums; }
 
