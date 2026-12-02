@@ -1,10 +1,9 @@
-// 驱动注册表：按账号创建并缓存驱动实例（需求 8.1）
+// 驱动注册表（应用层适配）
+// 实现已迁至 cloudkit 中间层；这里只保留「按账号取凭据」这一应用职责，
+// 驱动工厂由中间层的可插拔注册表提供（接新云无需改 UI / 同步 / 传输）。
 import { getDecryptedCredentials } from '../store/accounts'
-import type { AccountCredentials, IStorageDriver } from '@shared/types'
-import { OssDriver } from './oss'
-import { CosDriver } from './cos'
-import { KodoDriver } from './kodo'
-import { UpyunDriver } from './upyun'
+import type { IStorageDriver } from '@shared/types'
+import { createDriver as createDriverFromKit } from '../../../../cloudkit/src/registry'
 
 const cache = new Map<string, IStorageDriver>()
 
@@ -13,7 +12,7 @@ export function getDriver(accountId: string): IStorageDriver {
   if (driver) return driver
   const creds = getDecryptedCredentials(accountId)
   if (!creds) throw new Error(`账号不存在或凭据解密失败: ${accountId}`)
-  driver = createDriver(creds)
+  driver = createDriverFromKit(creds)
   cache.set(accountId, driver)
   return driver
 }
@@ -35,17 +34,4 @@ export function invalidateAllDrivers(): void {
   invalidateDriver()
 }
 
-export function createDriver(creds: AccountCredentials): IStorageDriver {
-  switch (creds.vendor) {
-    case 'oss':
-      return new OssDriver(creds)
-    case 'cos':
-      return new CosDriver(creds)
-    case 'kodo':
-      return new KodoDriver(creds)
-    case 'upyun':
-      return new UpyunDriver(creds)
-    default:
-      throw new Error(`不支持的厂商: ${String(creds.vendor)}`)
-  }
-}
+export { createDriverFromKit as createDriver }

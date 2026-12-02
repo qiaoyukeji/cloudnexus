@@ -15,8 +15,9 @@
     "baseUrl": ".",
     "paths": {
       "@shared/*": ["src/shared/*"],
+      "@cloudkit/*": ["cloudkit/src/*"],
       "@main/*": ["src/main/*"]
     }
   },
-  "include": ["src/main/**/*", "src/preload/**/*", "src/shared/**/*"]
+  "include": ["src/main/**/*", "src/preload/**/*", "src/shared/**/*", "cloudkit/src/**/*"]
 }
