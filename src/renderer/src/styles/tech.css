@@ -1,0 +1,351 @@
+/* ============================================================
+   云枢 CloudNexus · 科技感视觉层 v6
+   ------------------------------------------------------------
+   本文件分两部分：
+   1) TailwindCSS v4 utility 层（仅 theme + utilities，无 preflight）
+      —— 避免 base 重置破坏 Element Plus 的深度样式定制；
+   2) 云枢自有科技感设计令牌与组件样式（普通 CSS，最后加载可覆盖 global.css）。
+   设计语言：深空背景 + 微网格 + 冷色光晕 + 玻璃拟态 + 辉光描边 + 克制动效。
+   不做大面积霓虹，科技感体现在细节微光与层次，保持工作台的信息密度。
+   ============================================================ */
+
+/* ---------- 1. TailwindCSS v4：分层引入，跳过 preflight ---------- */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+/* dark: 跟随应用自身的 html.dark（Element Plus 暗黑主题），而非系统偏好 */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-brand-50: #eef3fb;
+  --color-brand-100: #dbe6f8;
+  --color-brand-300: #93a9dd;
+  --color-brand-500: #4f74c4;
+  --color-brand-600: #3d5da3;
+  --color-cyan-glow: #22d3ee;
+  --color-violet-glow: #a78bfa;
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system,
+    'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+}
+
+/* ---------- 2. 科技感设计令牌 ---------- */
+:root {
+  /* 冷色辉光（强调，非大面积） */
+  --glow-cyan: 34 211 238;      /* rgb 三元组，便于 alpha 合成 */
+  --glow-violet: 167 139 250;
+  --glow-brand: 79 116 196;
+
+  /* 网格背景 */
+  --grid-line: 148 163 184;
+  --grid-size: 28px;
+
+  /* 玻璃拟态 */
+  --glass-bg: 255 255 255 / 0.62;
+  --glass-brd: 255 255 255 / 0.75;
+  --glass-blur: 18px;
+
+  /* 辉光阴影 */
+  --shadow-glow: 0 0 0 1px rgb(var(--glow-brand) / 0.12),
+    0 8px 30px -12px rgb(var(--glow-brand) / 0.32);
+  --shadow-glow-hover: 0 0 0 1px rgb(var(--glow-brand) / 0.25),
+    0 12px 40px -12px rgb(var(--glow-brand) / 0.45),
+    0 0 24px -8px rgb(var(--glow-cyan) / 0.22);
+
+  /* 动效曲线（科技感：更利落的出场 + 更长的余韵） */
+  --ease-tech: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-enter: 420ms;
+}
+
+html.dark {
+  --glass-bg: 30 34 42 / 0.72;
+  --glass-brd: 255 255 255 / 0.09;
+  --grid-line: 90 105 130;
+  --shadow-glow: 0 0 0 1px rgb(255 255 255 / 0.05),
+    0 10px 34px -14px rgb(0 0 0 / 0.7);
+  --shadow-glow-hover: 0 0 0 1px rgb(var(--glow-cyan) / 0.18),
+    0 14px 44px -14px rgb(0 0 0 / 0.8),
+    0 0 30px -10px rgb(var(--glow-cyan) / 0.2);
+}
+
+/* ---------- 3. 深空背景 + 微网格 + 双色光晕 ---------- */
+.tech-canvas {
+  position: relative;
+  isolation: isolate;
+}
+.tech-canvas::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgb(var(--grid-line) / 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--grid-line) / 0.055) 1px, transparent 1px);
+  background-size: var(--grid-size) var(--grid-size);
+  mask-image: linear-gradient(180deg, #000 0%, transparent 78%);
+}
+.tech-canvas::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(560px 340px at 8% -6%, rgb(var(--glow-brand) / 0.16), transparent 70%),
+    radial-gradient(520px 360px at 100% 0%, rgb(var(--glow-cyan) / 0.11), transparent 72%),
+    radial-gradient(480px 320px at 88% 100%, rgb(var(--glow-violet) / 0.08), transparent 74%);
+}
+html.dark .tech-canvas::after {
+  background:
+    radial-gradient(620px 380px at 6% -8%, rgb(var(--glow-brand) / 0.22), transparent 70%),
+    radial-gradient(560px 380px at 100% 0%, rgb(var(--glow-cyan) / 0.13), transparent 72%),
+    radial-gradient(520px 360px at 90% 100%, rgb(var(--glow-violet) / 0.12), transparent 74%);
+}
+
+/* ---------- 4. 玻璃拟态卡片 + 辉光描边 ---------- */
+.glass-card {
+  position: relative;
+  background: rgb(var(--glass-bg));
+  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  border: 1px solid rgb(var(--glass-brd));
+  box-shadow: var(--shadow-glow);
+  border-radius: var(--radius-lg);
+  transition: box-shadow var(--dur-base) var(--ease-tech),
+    transform var(--dur-base) var(--ease-tech),
+    border-color var(--dur-base) var(--ease-tech);
+}
+/* 顶部一道极细的冷光渐隐线：科技感的"呼吸边缘" */
+.glass-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 12%;
+  right: 12%;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent,
+    rgb(var(--glow-cyan) / 0.65), rgb(var(--glow-violet) / 0.45), transparent);
+  opacity: 0.7;
+}
+.glass-card:hover {
+  box-shadow: var(--shadow-glow-hover);
+  border-color: rgb(var(--glow-cyan) / 0.28);
+  transform: translateY(-2px);
+}
+
+/* ---------- 5. 渐变霓虹文字 ---------- */
+.text-glow {
+  background: linear-gradient(100deg,
+    var(--c-text) 0%,
+    var(--c-primary) 45%,
+    rgb(var(--glow-cyan)) 78%,
+    var(--c-text) 100%);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: hue-drift 9s linear infinite;
+}
+.text-glow-static {
+  background: linear-gradient(100deg, var(--c-primary), rgb(var(--glow-cyan)));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+@keyframes hue-drift {
+  0% { background-position: 0% center; }
+  100% { background-position: 220% center; }
+}
+
+/* ---------- 6. 状态点脉冲光环 ---------- */
+.pulse-dot {
+  position: relative;
+}
+.pulse-dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  opacity: 0;
+  animation: pulse-ring 2s var(--ease-tech) infinite;
+}
+@keyframes pulse-ring {
+  0% { transform: scale(0.6); opacity: 0.6; }
+  70% { transform: scale(1.6); opacity: 0; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+
+/* ---------- 7. 光带扫过（hero / 进度容器） ---------- */
+.shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.shimmer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 35%;
+  left: -45%;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent,
+    rgb(255 255 255 / 0.16), transparent);
+  animation: shimmer-sweep 6s var(--ease-tech) infinite;
+}
+html.dark .shimmer::after {
+  background: linear-gradient(100deg, transparent,
+    rgb(var(--glow-cyan) / 0.1), transparent);
+}
+@keyframes shimmer-sweep {
+  0%, 55% { left: -45%; }
+  100% { left: 115%; }
+}
+
+/* ---------- 8. 分层入场（stagger） ---------- */
+.rise-in {
+  animation: rise-in var(--dur-enter) var(--ease-tech) both;
+}
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.992); }
+  to { opacity: 1; transform: none; }
+}
+/* 用 --i 指定序号，形成错落有致的入场节奏 */
+.rise-stagger > * {
+  animation: rise-in var(--dur-enter) var(--ease-tech) both;
+  animation-delay: calc(var(--i, 0) * 55ms);
+}
+
+/* ---------- 9. 导航活动项：霓虹光条 + 呼吸 ---------- */
+.rail-btn.active::after {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 999px;
+  background: linear-gradient(180deg,
+    rgb(var(--glow-cyan)), var(--c-primary), rgb(var(--glow-violet)));
+  box-shadow: 0 0 12px rgb(var(--glow-cyan) / 0.7);
+  animation: rail-breathe 3.2s var(--ease-in-out) infinite;
+}
+@keyframes rail-breathe {
+  0%, 100% { opacity: 0.85; box-shadow: 0 0 10px rgb(var(--glow-cyan) / 0.5); }
+  50% { opacity: 1; box-shadow: 0 0 18px rgb(var(--glow-cyan) / 0.9); }
+}
+.rail-btn.active .rail-icon {
+  filter: drop-shadow(0 0 6px rgb(var(--glow-cyan) / 0.55));
+}
+
+/* ---------- 10. 指标数字：渐变 + 等宽 ---------- */
+.metric-val {
+  background: linear-gradient(120deg, var(--c-text), var(--c-primary) 130%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+html.dark .metric-val {
+  background: linear-gradient(120deg, var(--c-text), rgb(var(--glow-cyan)) 140%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+/* ---------- 11. 按钮科技感：主按钮辉光 + 悬停提亮 ---------- */
+.el-button--primary {
+  position: relative;
+  overflow: hidden;
+}
+.el-button--primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(120deg, transparent 20%,
+    rgb(255 255 255 / 0.18) 50%, transparent 80%);
+  transform: translateX(-120%);
+  transition: transform 600ms var(--ease-tech);
+}
+.el-button--primary:hover::after { transform: translateX(120%); }
+
+/* ---------- 11b. 既有语义卡片的科技化（覆盖全局，各视图自动生效） ---------- */
+.page-title {
+  position: relative;
+}
+.page-title > .el-icon:first-child {
+  color: var(--c-primary);
+  filter: drop-shadow(0 0 6px rgb(var(--glow-brand) / 0.4));
+}
+
+/* 设置页分组卡：左侧一道渐变光边 */
+.form-card,
+.card,
+.task-card {
+  position: relative;
+  background: rgb(var(--glass-bg));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: box-shadow var(--dur-base) var(--ease-tech),
+    border-color var(--dur-base) var(--ease-tech),
+    transform var(--dur-base) var(--ease-tech);
+}
+.form-card::before,
+.task-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 999px;
+  background: linear-gradient(180deg,
+    transparent, rgb(var(--glow-cyan) / 0.6), rgb(var(--glow-violet) / 0.4), transparent);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.form-card:hover,
+.task-card:hover {
+  border-color: rgb(var(--glow-cyan) / 0.25);
+  box-shadow: var(--shadow-glow-hover);
+  transform: translateY(-1px);
+}
+
+/* 同步任务卡片：紧凑网格入场错落 */
+.task-cards > .task-card {
+  animation: rise-in var(--dur-enter) var(--ease-tech) both;
+}
+
+/* 左侧树栏 / 右侧详情栏：轻微玻璃感，与主区拉开层次 */
+.col-tree,
+.col-right {
+  background-color: rgb(var(--glass-bg));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* 活动导航图标辉光已在 .rail-btn.active 处理；此处补 hover 提亮 */
+.rail-btn:not(.active):hover .rail-icon {
+  color: var(--c-primary);
+  transform: translateX(1px);
+  transition: transform var(--dur-fast) var(--ease-tech);
+}
+
+/* 主体面板微光分隔线 */
+.col-main .crumb-bar {
+  background: linear-gradient(90deg,
+    rgb(var(--glow-brand) / 0.05), transparent 60%);
+}
+
+/* ---------- 12. 滚动条：细线带冷色 ---------- */
+::-webkit-scrollbar-thumb { background: rgb(var(--glow-brand) / 0.32); }
+::-webkit-scrollbar-thumb:hover { background: rgb(var(--glow-cyan) / 0.5); }
+
+/* ---------- 13. 尊重减少动态偏好 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .text-glow, .pulse-dot::after, .shimmer::after,
+  .rail-btn.active::after, .rise-in, .rise-stagger > * {
+    animation: none !important;
+  }
+}

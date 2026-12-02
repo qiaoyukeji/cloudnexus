@@ -32,51 +32,54 @@ async function start(): Promise<void> {
 </script>
 
 <template>
-  <div style="flex: 1; min-width: 0; display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 40px 20px">
-    <div style="width: 660px">
-      <div style="display: flex; align-items: center; gap: 14px">
-        <img src="/icon.png" style="width: 64px; height: 64px; border-radius: 14px" alt="logo" />
-        <div>
-          <div style="font-size: 20px; font-weight: 600">
-            {{ APP_NAME }} <span class="u-muted">{{ APP_NAME_EN }}</span>
+  <div class="welcome-page">
+    <div class="welcome-inner">
+      <!-- 品牌头：玻璃拟态 + 光晕 logo + 渐隐分隔 -->
+      <header class="welcome-head glass-card shimmer rise-in">
+        <div class="welcome-logo-wrap">
+          <img src="/icon.png" class="welcome-logo" alt="logo" />
+        </div>
+        <div class="u-flex-1">
+          <div class="welcome-title text-glow">
+            {{ APP_NAME }} <span class="welcome-en">{{ APP_NAME_EN }}</span>
           </div>
-          <div class="sub-text" style="margin-top: 2px">
+          <div class="sub-text" style="margin-top: 4px">
             多云对象存储，一个入口管理 —— 凭据加密、本地直连、无中转
           </div>
         </div>
-        <div class="u-flex-1" />
-        <div class="sub-text" style="text-align: right">
-          支持平台<br />{{ PLATFORM_LABEL }}
+        <div class="welcome-platform">
+          <span class="pulse-dot" style="color: var(--c-success); display: inline-block; width: 6px; height: 6px; border-radius: 999px; background: currentColor; margin-right: 6px" />
+          支持平台<br /><b>{{ PLATFORM_LABEL }}</b>
         </div>
-      </div>
+      </header>
 
-      <el-divider class="u-my-18" />
-
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
-        <div v-for="f in features" :key="f.title" class="feature-card">
-          <el-icon :size="18" style="color: var(--c-primary); margin-top: 2px"><component :is="f.icon" /></el-icon>
+      <!-- 能力卡：错落入场 + 悬浮提亮 -->
+      <div class="welcome-grid rise-stagger">
+        <div
+          v-for="(f, i) in features"
+          :key="f.title"
+          class="feature-card glass-card"
+          :style="{ '--i': i }"
+        >
+          <div class="feature-ico"><el-icon :size="19"><component :is="f.icon" /></el-icon></div>
           <div>
-            <div style="font-size: 13px; font-weight: 600">{{ f.title }}</div>
-            <div class="sub-text" style="margin-top: 3px; line-height: 1.5">{{ f.desc }}</div>
+            <div class="feature-title">{{ f.title }}</div>
+            <div class="sub-text feature-desc">{{ f.desc }}</div>
           </div>
         </div>
       </div>
 
-      <el-divider class="u-my-18" />
-
-      <div style="display: flex; align-items: center; gap: 10px">
-        <el-button type="primary" size="default" @click="start">进入总览</el-button>
+      <!-- 进入操作区 -->
+      <footer class="welcome-foot rise-in" style="animation-delay: 380ms">
+        <el-button type="primary" size="default" @click="start">进入总览 →</el-button>
         <span class="sub-text">版本信息与开源地址见左侧导航栏底部的「关于」</span>
         <div class="u-flex-1" />
         <a class="ext-link" @click="openExternal(REPO_URL)">GitHub ↗</a>
         <span style="margin: 0 6px">·</span>
         <a class="ext-link" @click="openExternal(GITEE_URL)">Gitee ↗</a>
-      </div>
+      </footer>
 
-      <div
-        style="display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 11px"
-        class="sub-text"
-      >
+      <div class="welcome-legal sub-text">
         <span>{{ COPYRIGHT_SHORT }}</span>
         <span style="margin: 0 6px">·</span>
         <span>问题反馈：</span>
@@ -90,5 +93,92 @@ async function start(): Promise<void> {
 </template>
 
 <style scoped>
+.welcome-page {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: auto;
+  padding: 44px 24px 48px;
+}
+.welcome-inner { width: 700px; max-width: 100%; }
+
+.welcome-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 22px;
+  margin-bottom: 24px;
+}
+.welcome-logo-wrap {
+  position: relative;
+  flex: 0 0 68px;
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 30% 25%, rgb(34 211 238 / 0.16), transparent 62%);
+  box-shadow: 0 0 0 1px rgb(79 116 196 / 0.18);
+}
+.welcome-logo {
+  width: 60px;
+  height: 60px;
+  border-radius: 15px;
+  box-shadow: 0 8px 26px -10px rgb(79 116 196 / 0.6);
+}
+.welcome-title { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+.welcome-en {
+  font-size: 14px;
+  font-weight: 400;
+  background: none;
+  -webkit-text-fill-color: var(--c-text-sub);
+  color: var(--c-text-sub);
+}
+.welcome-platform {
+  text-align: right;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--c-text-sub);
+  white-space: nowrap;
+}
+.welcome-platform b { color: var(--c-text); font-weight: 600; }
+
+.welcome-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 26px;
+}
+.feature-card {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  cursor: default;
+}
+.feature-card:hover { transform: translateY(-3px); }
+.feature-ico {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--c-primary);
+  background: linear-gradient(140deg, rgb(79 116 196 / 0.16), rgb(34 211 238 / 0.1));
+  border: 1px solid rgb(79 116 196 / 0.18);
+}
+.feature-title { font-size: 13px; font-weight: 600; }
+.feature-desc { margin-top: 4px; line-height: 1.5; }
+
+.welcome-foot { display: flex; align-items: center; gap: 12px; }
+.welcome-legal { display: flex; align-items: center; gap: 2px; margin-top: 14px; font-size: 11px; }
 .sub-text { color: var(--c-text-sub); font-size: 12px; }
+
+@media (max-width: 780px) {
+  .welcome-grid { grid-template-columns: 1fr; }
+}
 </style>
