@@ -1,8 +1,9 @@
 // 常驻底部任务面板：上传/下载统一队列，进度条简洁，失败项醒目（需求：任务面板常驻底部）
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { RefreshLeft, VideoPause, VideoPlay, CircleClose } from '@element-plus/icons-vue'
-import { call, fmtSize, fmtSpeed, fmtTime, subscribe } from '../api'
+import { RefreshLeft, VideoPause, VideoPlay, CircleClose, Delete } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { call, fmtSize, fmtSpeed, subscribe } from '../api'
 import { store } from '../store'
 import type { TaskKind, TransferTask } from '@shared/types'
 
@@ -18,9 +19,11 @@ async function load(): Promise<void> {
   tasks.value = await call<TransferTask[]>('tasks:list', {})
 }
 
+const FINISHED = ['success', 'failed', 'canceled', 'skipped']
 const rows = computed(() => (kind.value === 'all' ? tasks.value : tasks.value.filter((t) => t.kind === kind.value)))
 const failCount = computed(() => tasks.value.filter((t) => t.status === 'failed').length)
 const runningCount = computed(() => tasks.value.filter((t) => t.status === 'running').length)
+const finishedCount = computed(() => tasks.value.filter((t) => FINISHED.includes(t.status)).length)
 
 function rowClass(r: { row: TransferTask }): string {
   return r.row.status === 'failed' ? 'task-row-failed' : ''
@@ -33,6 +36,34 @@ function selectTask(t: TransferTask): void {
 async function control(id: string, action: 'pause' | 'resume' | 'cancel' | 'retry'): Promise<void> {
   await call('task:control', { id, action })
   await load()
+}
+
+/** 删除单条已结束的传输记录（只删本地记录，不动云端文件） */
+async function removeTask(id: string): Promise<void> {
+  try {
+    await call('task:delete', { id })
+    delete speeds.value[id]
+    await load()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
+}
+
+/** 一键清除所有已结束的传输记录（只删本地记录，不动云端文件） */
+async function clearFinished(): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `将清除 ${finishedCount.value} 条已结束的传输记录（成功 / 失败 / 已取消 / 跳过）。\n仅删除界面记录，不会删除云端或本地文件。`,
+      '清空已结束任务',
+      { type: 'warning', confirmButtonText: '清除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return // 用户取消
+  }
+  const n = await call<number>('tasks:clearFinished')
+  speeds.value = {}
+  await load()
+  ElMessage.success(`已清除 ${n} 条记录`)
 }
 
 const statusTag: Record<string, { c: string; l: string }> = {
@@ -75,6 +106,16 @@ onMounted(async () => {
           <el-radio-button value="download">下载</el-radio-button>
         </el-radio-group>
         <span class="sub-text u-self-center">任务持久化，重启后自动续传；点击行可在右侧查看详情</span>
+        <el-tooltip content="清除所有成功 / 失败 / 已取消的记录（仅删记录，不动文件）" placement="top">
+          <el-button
+            size="small"
+            text
+            :icon="Delete"
+            :disabled="finishedCount === 0"
+            aria-label="清空已结束任务"
+            @click="clearFinished"
+          >清空已结束</el-button>
+        </el-tooltip>
       </div>
       <el-table
         :data="rows"
@@ -108,8 +149,17 @@ onMounted(async () => {
             <span v-if="row.error" style="color: var(--c-danger); font-size: 11px">{{ row.error }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="88" align="center">
+        <el-table-column label="操作" width="118" align="center">
           <template #default="{ row }">
+            <el-tooltip v-if="FINISHED.includes(row.status)" content="删除这条记录（不动文件）" placement="top">
+              <el-button
+                size="small"
+                text
+                :icon="Delete"
+                aria-label="删除任务记录"
+                @click.stop="removeTask(row.id)"
+              />
+            </el-tooltip>
             <el-tooltip v-if="row.status === 'running'" content="暂停（保留断点）" placement="top">
               <el-button
                 size="small"
