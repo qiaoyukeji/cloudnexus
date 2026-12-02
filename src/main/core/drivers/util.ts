@@ -216,7 +216,27 @@ export function conflictCopyKey(key: string, suffix = 'conflict'): string {
  */
 export function isNotFoundError(e: unknown): boolean {
   const t = errText(e).toLowerCase()
+  // 各 SDK 把结构化信息挂在错误对象上（errText 只取 message，会丢失）：
+  //   OSS  ali-oss: Error('Object not exists') + { status: 404, code: 'NoSuchKey', name: 'NoSuchKeyError' }
+  //   COS  cos-sdk: code 'NoSuchKey' / statusCode 404
+  //   Kodo qiniu:  Error('... no such file or directory')（无结构化字段，走文本兜底）
+  //   Upyun:       HTTP 404 + code 40400001（文本兜底）
+  // 结构化字段比 message 文本可靠，优先判断；但鉴权/服务端错误必须先排除，
+  // 绝不能把真实故障误判成「对象不存在」而触发无谓改名（审计 P1-9）。
+  const o = e && typeof e === 'object' ? (e as Record<string, unknown>) : {}
+  const code = String(o.code ?? '').toLowerCase()
+  const name = String(o.name ?? '').toLowerCase()
+  const status = Number(o.status ?? o.statusCode ?? 0)
+
+  // 1) 鉴权 / 服务端错误优先排除（结构化 + 文本双通道）
+  if (status >= 400 && status !== 404) return false
   if (/\b(403|401|500|502|503|504)\b/.test(t) && !/\b404\b/.test(t)) return false
+
+  // 2) 结构化字段
+  if (code === 'nosuchkey' || code === 'nosuchbucket' || name === 'nosuchkeyerror') return true
+  if (status === 404) return true
+
+  // 3) 文本兜底（含四家 SDK 的实际措辞）
   return (
     t.includes('nosuchkey') ||
     t.includes('no such key') ||
@@ -224,7 +244,10 @@ export function isNotFoundError(e: unknown): boolean {
     t.includes('not found') ||
     t.includes('notfound') ||
     /\b404\b/.test(t) ||
-    t.includes('does not exist')
+    t.includes('does not exist') ||
+    t.includes('not exists') || // OSS: 'Object not exists'
+    t.includes('no such file') || // Kodo: 'no such file or directory'
+    t.includes('no such directory')
   )
 }
 
