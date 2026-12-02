@@ -68,6 +68,12 @@ const DOC_TARGETS = [
     // 形如：**云枢 CloudNexus** · v0.2.0
     pattern: /\*\*云枢 CloudNexus\*\* · v\d+\.\d+\.\d+/g,
     to: (v) => `**${APP_NAME} ${APP_NAME_EN}** · v${v}`
+  },
+  {
+    file: 'docs/开源博客-云枢CloudNexus.md',
+    // 形如：**当前版本 v0.2.0**
+    pattern: /\*\*当前版本 v\d+\.\d+\.\d+\*\*/g,
+    to: (v) => `**当前版本 v${v}**`
   }
 ]
 
