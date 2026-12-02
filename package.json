@@ -1,6 +1,6 @@
 {
   "name": "cloud-store-agg",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "云枢 CloudNexus - 多云对象存储聚合管理客户端（阿里云OSS/腾讯云COS/七牛Kodo/又拍云）",
   "author": "查文文",
   "license": "MIT",
