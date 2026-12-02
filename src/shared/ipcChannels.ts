@@ -40,6 +40,7 @@ export const IPC_CHANNELS = [
   'download:enqueuePrefix',
   'tasks:list',
   'task:control',
+  'task:delete',
   'tasks:clearFinished',
   // 回收站
   'recycle:list',
