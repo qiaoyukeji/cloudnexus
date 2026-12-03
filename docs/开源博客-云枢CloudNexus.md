@@ -361,7 +361,7 @@ npm run dist:msix      # 未签名商店包 → dist/msix/
 
 分支约定：`main` 为稳定分支，`develop` 为开发分支，改动在 `develop` 验证后再合并回 `main`。定制需求与问题反馈欢迎在仓库提 issue，或直接发邮件。
 
-**当前版本 v1.2.8** · 许可 MIT · Copyright © 2026 查文文 · 项目站点：https://qiaoyukeji.cn · 反馈邮箱：qiaoyukeji@gmail.com
+**当前版本 v1.2.9** · 许可 MIT · Copyright © 2026 查文文 · 项目站点：https://qiaoyukeji.cn · 反馈邮箱：qiaoyukeji@gmail.com
 
 <!--
 发布提示（不会渲染到博客正文）：
