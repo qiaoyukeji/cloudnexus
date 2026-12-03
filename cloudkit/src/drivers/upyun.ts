@@ -33,6 +33,7 @@ import {
 import { isUpyunNotFoundError, UpyunRestClient, type RestListResult } from './upyun/rest'
 import { counterStream, errText, mimeFromExt, runWithConcurrency } from '../util'
 import { normalizeRemotePrefix } from '../remotePath'
+import { deletePrefixRecursive } from '../deleteDirectory'
 
 const S3_HOST = 'https://s3.api.upyun.com'
 const UPYUN_CAPS: DriverCaps = {
@@ -573,6 +574,70 @@ export class UpyunDriver implements IStorageDriver {
     })
     const failed = results.filter((r) => r.error).map((r) => `${r.item}: ${errText(r.error)}`)
     if (failed.length) throw new Error(`又拍云批量删除部分失败：${failed.slice(0, 5).join('; ')}`)
+  }
+
+  /**
+   * 删除目录。
+   *
+   * ⚠️ 又拍云 REST 的目录是**实体**，官方明确「只允许删除空目录，非空目录需先删除里面的文件」，
+   * 且子目录本身也是实体，必须一并删掉，父目录才能删成功。
+   * 因此这里按 BFS 收集整棵目录树，先删全部文件，再**自底向上**逐级删目录实体。
+   * S3 通道是虚拟前缀语义，走通用实现即可。
+   */
+  async deleteDirectory(bucket: string, key: string): Promise<number> {
+    const dir = normalizeRemotePrefix(key)
+    if (!dir) throw new Error('拒绝删除桶根目录：请选择具体目录')
+    if (!this.rest) return deletePrefixRecursive(this, bucket, dir)
+
+    const tree: Array<{ dir: string; files: string[] }> = []
+    const queue: string[] = [dir]
+    const visited = new Set<string>()
+    let fileCount = 0
+
+    while (queue.length) {
+      const current = queue.shift()!
+      if (visited.has(current)) continue
+      visited.add(current)
+      // 目录数保护：异常响应里若只有子目录，scanned 不增长，必须靠目录数收敛
+      if (visited.size > 20000) throw new Error('目录层级过多（超过 20000），已取消删除以免部分删除')
+
+      const files: string[] = []
+      let iter: string | undefined
+      do {
+        const page = await this.listObjects(bucket, {
+          prefix: current,
+          delimiter: '/',
+          maxKeys: 1000,
+          continuationToken: iter
+        })
+        files.push(...page.items.map((i) => i.key))
+        for (const p of page.prefixes) if (!visited.has(p)) queue.push(p)
+        const next = page.nextToken
+        if (!next || next === iter) break
+        iter = next
+      } while (true)
+
+      if (fileCount + files.length > 50000) {
+        throw new Error('目录文件数超过 50000 上限，已取消删除以免部分删除')
+      }
+      tree.push({ dir: current, files })
+      fileCount += files.length
+    }
+
+    // 自底向上：先清文件，再删空目录实体（父目录必须在子目录之后删）
+    const bottomUp = [...tree].reverse()
+    for (const node of bottomUp) {
+      if (node.files.length) await this.deleteObjects(bucket, node.files)
+    }
+    for (const node of bottomUp) {
+      try {
+        await this.rest.deleteObject(bucket, node.dir)
+      } catch (e) {
+        // 目录本来就不存在 → 视为已删除；其余错误必须暴露
+        if (!isUpyunNotFoundError(e)) throw e
+      }
+    }
+    return fileCount + tree.length
   }
 
   async generateTemporaryUrl(bucket: string, key: string, ttlSeconds: number): Promise<string> {

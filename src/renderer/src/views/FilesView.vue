@@ -267,20 +267,21 @@ function onDrop(e: DragEvent): void {
 }
 
 async function downloadSelected(saveDir?: string): Promise<void> {
-  if (!selection.value.length) {
-    ElMessage.warning('请先勾选文件')
+  const files = selection.value.filter((r) => !r.isDir)
+  if (!files.length) {
+    ElMessage.warning(selection.value.length ? '勾选的是目录，请用工具栏的「下载当前目录」' : '请先勾选文件')
     return
   }
   const dir = saveDir ?? (await call<string | null>('dialog:pickFolder'))
   if (!dir || !selAccountId.value || !selBucket.value) return
   await call('download:enqueue', {
-    entries: selection.value.map((r) => ({
+    entries: files.map((r) => ({
       accountId: selAccountId.value, bucket: selBucket.value, key: r.key,
       savePath: dir.replace(/[\\/]+$/, '') + '\\' + r.key.replace(/\//g, '\\'), size: r.size ?? 0
     })),
     conflictPolicy: policy.value
   })
-  ElMessage.success(`已加入下载队列（${selection.value.length} 个文件）`)
+  ElMessage.success(`已加入下载队列（${files.length} 个文件）`)
 }
 
 async function downloadFolder(): Promise<void> {
@@ -329,15 +330,27 @@ async function deleteSelected(): Promise<void> {
     ElMessage.warning('请先勾选')
     return
   }
-  const keys = selection.value.map((r) => r.key)
+  // 目录行 key 带 dir: 前缀（UI 构造），传给后端前必须去掉；
+  // 后端按「/ 结尾」识别目录并递归删除，绝不能把 dir:docs/ 当字面 key 删。
+  const dirKeys = selection.value.filter((r) => r.isDir).map((r) => r.key.replace(/^dir:/, ''))
+  const fileKeys = selection.value.filter((r) => !r.isDir).map((r) => r.key)
+  const keys = [...dirKeys, ...fileKeys]
+  const parts: string[] = []
+  if (dirKeys.length) parts.push(`${dirKeys.length} 个目录及其全部内容`)
+  if (fileKeys.length) parts.push(`${fileKeys.length} 个文件`)
   await ElMessageBox.confirm(
-    `将永久删除 ${keys.length} 个对象（不可恢复）：
-${keys.slice(0, 5).join('\n')}${keys.length > 5 ? `\n... 等 ${keys.length} 个` : ''}`,
+    `将永久删除${parts.join('和')}（不可恢复）：\n${keys.slice(0, 5).join('\n')}${keys.length > 5 ? `\n... 等 ${keys.length} 项` : ''}${dirKeys.length ? '\n\n注意：删除目录会递归删除其中所有对象和子目录。' : ''}`,
     '高危操作：批量删除',
     { type: 'error', confirmButtonText: '确认删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger', customStyle: { border: '1px solid var(--c-danger)' } as never }
   )
-  await call('objects:delete', { accountId: selAccountId.value, bucket: selBucket.value, keys })
-  ElMessage.success(`已删除 ${keys.length} 个对象`)
+  const res = await call<{ files: number; dirs: number; objectsInDirs: number }>('objects:delete', {
+    accountId: selAccountId.value, bucket: selBucket.value, keys
+  })
+  ElMessage.success(
+    res.dirs
+      ? `已删除 ${res.dirs} 个目录（含 ${res.objectsInDirs} 个对象）和 ${res.files} 个文件`
+      : `已删除 ${res.files} 个对象`
+  )
   clearSelection()
   await refresh()
 }
@@ -363,11 +376,12 @@ async function genLink(key: string, ttl: number): Promise<void> {
 }
 
 async function batchLinks(): Promise<void> {
-  if (!selection.value.length) {
-    ElMessage.warning('请先勾选文件')
+  const files = selection.value.filter((r) => !r.isDir)
+  if (!files.length) {
+    ElMessage.warning(selection.value.length ? '临时外链仅支持文件，请重新勾选' : '请先勾选文件')
     return
   }
-  const keys = selection.value.map((r) => r.key)
+  const keys = files.map((r) => r.key)
   const items = await call<BatchUrlItem[]>('objects:tempUrlBatch', {
     accountId: selAccountId.value, bucket: selBucket.value, keys, ttlSeconds: 3600
   })
@@ -485,8 +499,9 @@ function clearSearch(): void {
 }
 
 async function batchCopyMove(move: boolean): Promise<void> {
-  if (!selection.value.length) {
-    ElMessage.warning('请先勾选对象')
+  const files = selection.value.filter((r) => !r.isDir)
+  if (!files.length) {
+    ElMessage.warning(selection.value.length ? '批量复制/移动仅支持文件，请重新勾选' : '请先勾选对象')
     return
   }
   if (!selAccountId.value || !selBucket.value) return
@@ -498,7 +513,7 @@ async function batchCopyMove(move: boolean): Promise<void> {
   const res = await call<{ total: number; ok: number; skipped: number; failed: string[] }>('objects:batchCopy', {
     accountId: selAccountId.value,
     bucket: selBucket.value,
-    srcKeys: selection.value.map((r) => r.key),
+    srcKeys: files.map((r) => r.key),
     dstPrefix: value.trim(),
     move
   })
@@ -875,7 +890,7 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
           @selection-change="onSelectionChange"
           @row-click="selectRow"
         >
-        <el-table-column type="selection" width="34" fixed="left" :selectable="(r: Row) => !r.isDir" />
+        <el-table-column type="selection" width="34" fixed="left" />
         <el-table-column label="名称" min-width="220" fixed="left" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="row-name">

@@ -16,6 +16,7 @@ import {
   type Throttle
 } from '../contracts'
 import { counterStream, errText } from '../util'
+import { deletePrefixRecursive } from '../deleteDirectory'
 
 function normalizeRegion(region?: string): string {
   const r = (region ?? '').trim()
@@ -334,6 +335,11 @@ export class OssDriver implements IStorageDriver {
         { quiet: true }
       )
     }
+  }
+
+  /** 删除目录：OSS 目录是虚拟前缀，列举前缀下全部对象后删除 */
+  async deleteDirectory(bucket: string, key: string): Promise<number> {
+    return deletePrefixRecursive(this, bucket, key)
   }
 
   async generateTemporaryUrl(bucket: string, key: string, ttlSeconds: number): Promise<string> {

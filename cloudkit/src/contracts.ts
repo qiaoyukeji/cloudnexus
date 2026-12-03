@@ -156,6 +156,16 @@ export interface IStorageDriver {
   createFolder(bucket: string, key: string): Promise<void>
   deleteObject(bucket: string, key: string): Promise<void>
   deleteObjects(bucket: string, keys: string[]): Promise<void>
+  /**
+   * 删除整个目录（key 必须以 / 结尾），返回实际删除的对象数。
+   *
+   * 厂商语义差异在驱动内收敛：
+   *   · OSS / COS / Kodo：目录是虚拟前缀，删掉前缀下所有对象即可；
+   *   · 又拍云 REST：目录是实体且只允许删空目录，必须自底向上删文件与子目录；
+   *   · 又拍云 S3 通道：虚拟前缀语义，与前三家一致。
+   * 桶根（空 key）必须被拒绝，避免误删整个桶。
+   */
+  deleteDirectory(bucket: string, key: string): Promise<number>
   generateTemporaryUrl(bucket: string, key: string, ttlSeconds: number): Promise<string>
   listMultipartUploads?(bucket: string): Promise<Array<{ key: string; uploadId: string; initiated?: string }>>
   abortMultipartUpload?(bucket: string, key: string, uploadId: string): Promise<void>

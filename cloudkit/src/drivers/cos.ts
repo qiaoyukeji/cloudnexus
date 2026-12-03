@@ -18,6 +18,7 @@ import {
   type Throttle
 } from '../contracts'
 import { errText } from '../util'
+import { deletePrefixRecursive } from '../deleteDirectory'
 
 function mapStorageClass(s?: string): StorageClass {
   const v = (s ?? '').toUpperCase()
@@ -317,6 +318,11 @@ export class CosDriver implements IStorageDriver {
         Quiet: true
       })
     }
+  }
+
+  /** 删除目录：COS 目录是虚拟前缀，列举前缀下全部对象后删除 */
+  async deleteDirectory(bucket: string, key: string): Promise<number> {
+    return deletePrefixRecursive(this, bucket, key)
   }
 
   async generateTemporaryUrl(bucket: string, key: string, ttlSeconds: number): Promise<string> {

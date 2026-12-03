@@ -14,6 +14,7 @@ export * from './contracts'
 export * from './remotePath'
 export * from './util'
 export * from './listAll'
+export * from './deleteDirectory'
 export * from './registry'
 
 export { OssDriver } from './drivers/oss'
