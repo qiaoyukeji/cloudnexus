@@ -6,7 +6,7 @@ import { join } from 'path'
 import { pipeline } from 'stream/promises'
 import { getDriver } from '../drivers/registry'
 import { listAllObjects } from '../drivers/listAll'
-import { conflictCopyKey, errText, runWithConcurrency, toLongPath } from '../drivers/util'
+import { conflictCopyKey, errText, mimeFromExt, runWithConcurrency, toLongPath } from '../drivers/util'
 import { joinRemoteKey, stripPrefix } from '@shared/remotePath'
 import { getSettings } from '../store/settings'
 import {
@@ -396,12 +396,17 @@ export class SyncEngine {
   ): Promise<void> {
     const size = statSync(localPath).size
     const threshold = settings.multipartThresholdMB * 1024 * 1024
+    // 按扩展名推断 Content-Type：驱动层完全依赖调用方传 mimeType，
+    // 不传则各家 SDK 回落 application/octet-stream（又拍云 REST 更是写死兜底）。
+    // 读取侧已有同样的扩展名兜底（ipc.ts），上传侧必须对称处理。
+    const mimeType = mimeFromExt(key)
     if (size >= threshold && driver.multipartUpload) {
       await driver.multipartUpload(bucket, key, localPath, {
-        partSize: Math.max(settings.partSizeMB * 1024 * 1024, driver.caps.minPartSize)
+        partSize: Math.max(settings.partSizeMB * 1024 * 1024, driver.caps.minPartSize),
+        mimeType
       })
     } else {
-      await driver.putObject(bucket, key, localPath)
+      await driver.putObject(bucket, key, localPath, { mimeType })
     }
   }
 

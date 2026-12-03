@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto'
 import { statSync } from 'fs'
 import { dirname } from 'path'
 import { getDriver } from '../drivers/registry'
-import { conflictRenameKey, errText, isNotFoundError } from '../drivers/util'
+import { conflictRenameKey, errText, isNotFoundError, mimeFromExt } from '../drivers/util'
 import {
   clearCheckpoint,
   getTask,
@@ -146,11 +146,15 @@ export class UploadManager {
       let meta
       // 上传限速（审计 P1-1）：全局共享令牌桶，由驱动层对上传数据流做节流
       const throttle = this.getLimiter(settings.uploadSpeedLimitKbps)
+      // 按扩展名推断 Content-Type：驱动层依赖调用方传 mimeType，不传则云端存成
+      // application/octet-stream（又拍云 REST 写死兜底）。读取侧的扩展名兜底在 ipc.ts。
+      const mimeType = mimeFromExt(key)
       if (size >= threshold && driver.multipartUpload) {
         const partSize = Math.max(settings.partSizeMB * 1024 * 1024, driver.caps.minPartSize)
         const resumed = getTask(task.id)?.checkpoint
         const res = await driver.multipartUpload(task.bucket, key, task.localPath, {
           partSize,
+          mimeType,
           checkpoint: resumed,
           onProgress,
           onCheckpoint: (cp: unknown) => saveCheckpoint(task.id, cp),
@@ -159,7 +163,7 @@ export class UploadManager {
         })
         meta = res.meta
       } else {
-        meta = await driver.putObject(task.bucket, key, task.localPath, { onProgress, token, throttle })
+        meta = await driver.putObject(task.bucket, key, task.localPath, { mimeType, onProgress, token, throttle })
       }
       clearCheckpoint(task.id)
       updateTaskProgress(task.id, size)
