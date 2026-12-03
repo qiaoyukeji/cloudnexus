@@ -20,6 +20,7 @@ import {
 import { QiniuClient } from './kodo/client'
 import { computeQetag } from './kodo/qetag'
 import { runWithConcurrency } from '../util'
+import { deletePrefixRecursive } from '../deleteDirectory'
 
 /** 表单上传阈值：小于此值走表单（单次请求，最稳），之上走分片 v2（支持断点续传） */
 const FORM_UPLOAD_MAX_BYTES = 8 * 1024 * 1024
@@ -246,6 +247,11 @@ export class KodoDriver implements IStorageDriver {
     })
     const failed = results.filter((r) => r.error).map((r) => `${r.item}: ${String(r.error).slice(0, 80)}`)
     if (failed.length) throw new Error(`七牛批量删除部分失败：${failed.slice(0, 5).join('; ')}`)
+  }
+
+  /** 删除目录：Kodo 目录是虚拟前缀，列举前缀下全部对象后删除 */
+  async deleteDirectory(bucket: string, key: string): Promise<number> {
+    return deletePrefixRecursive(this, bucket, key)
   }
 
   async generateTemporaryUrl(bucket: string, key: string, ttlSeconds: number): Promise<string> {

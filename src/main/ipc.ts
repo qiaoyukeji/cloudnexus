@@ -167,9 +167,18 @@ export function registerIpc(ctx: IpcContext): void {
     return true
   })
 
-  handle('objects:delete', (p: { accountId: string; bucket: string; keys: string[] }) =>
-    getDriver(p.accountId).deleteObjects(p.bucket, p.keys)
-  )
+  handle('objects:delete', async (p: { accountId: string; bucket: string; keys: string[] }) => {
+    const d = getDriver(p.accountId)
+    // 项目路径契约：目录型 prefix 一律以 / 结尾，桶根为空串。
+    // 这里按后缀分流，避免把「目录」当成字面 key 传给 deleteObjects（既删不掉，也可能误删）。
+    const dirKeys = p.keys.filter((k) => k.endsWith('/'))
+    // 同时勾选目录与其下文件时，目录删除已覆盖这些文件，不再二次删除
+    const fileKeys = p.keys.filter((k) => !k.endsWith('/') && !dirKeys.some((dir) => k.startsWith(dir)))
+    let objectsInDirs = 0
+    for (const k of dirKeys) objectsInDirs += await d.deleteDirectory(p.bucket, k)
+    if (fileKeys.length) await d.deleteObjects(p.bucket, fileKeys)
+    return { files: fileKeys.length, dirs: dirKeys.length, objectsInDirs }
+  })
 
   handle('objects:restore', (p: { accountId: string; bucket: string; key: string; days: number }) =>
     getDriver(p.accountId).restoreArchiveObject?.(p.bucket, p.key, p.days ?? 1)
