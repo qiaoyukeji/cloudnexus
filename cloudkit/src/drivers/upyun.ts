@@ -610,7 +610,13 @@ export class UpyunDriver implements IStorageDriver {
           maxKeys: 1000,
           continuationToken: iter
         })
-        files.push(...page.items.map((i) => i.key))
+        // 又拍云列举某目录时，响应里可能夹带一个「目录自身」的占位项：
+        //   key === current（size=0、etag=空 md5），它是目录实体而非文件。
+        // 若把它当文件删，DELETE /bucket/<dir>/ 会先把目录实体删掉，随后
+        // 「删目录实体」阶段对同一路径再删一次 → HTTP 404，整个删除失败，
+        // UI 又静默吞错，表现为「点删除没反应」。这里必须先过滤掉这个伪项，
+        // 目录实体只在下面的自底向上阶段删一次。
+        files.push(...page.items.map((i) => i.key).filter((k) => k !== current))
         for (const p of page.prefixes) if (!visited.has(p)) queue.push(p)
         const next = page.nextToken
         if (!next || next === iter) break

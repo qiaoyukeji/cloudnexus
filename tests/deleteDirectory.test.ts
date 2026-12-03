@@ -136,6 +136,34 @@ test('又拍云 REST 删除目录：拒绝桶根', async () => {
   }
 })
 
+test('又拍云 REST 删除目录：过滤「目录自身」伪项，避免同路径删两次导致 404', async () => {
+  // 真实空间里列举 assets/css/ 会夹带一个 name='' 的占位项，
+  // 拼出来的 key 恰好等于目录前缀（assets/css/），size=0、etag=空 md5。
+  // 它不是一个可删文件；若当文件删，DELETE /b/docs/ 会先删掉目录实体，
+  // 随后「删目录实体」阶段对同一路径再删一次 → HTTP 404，整次删除失败。
+  const m = mockUpyunTree({
+    '/b/docs/': [
+      { name: '', type: 'file', length: 0 }, // 目录自身伪项
+      { name: 'a.txt', type: 'text/plain', length: 1 }
+    ]
+  })
+  try {
+    const driver = new UpyunDriver({ vendor: 'upyun', operator: 'op', password: 'pw' })
+    const deleted = await driver.deleteDirectory('b', 'docs')
+    const deletes = m.calls.filter((c) => c.method === 'DELETE').map((c) => c.path)
+
+    assert.equal(deleted, 2, '只计 1 个真实文件 + 1 个目录实体，伪项不计入')
+    assert.equal(
+      deletes.filter((p) => p === '/b/docs/').length,
+      1,
+      '目录实体路径只能删一次；删两次第二次必得 404'
+    )
+    assert.deepEqual([...deletes].sort(), ['/b/docs/', '/b/docs/a.txt'].sort())
+  } finally {
+    m.restore()
+  }
+})
+
 // ---------- 链路防漂移 ----------
 
 test('IPC 按 / 结尾分流目录删除，并避免目录与其下文件重复删除', () => {
@@ -153,4 +181,16 @@ test('文件列表放开目录勾选，且传给后端前去掉 dir: 前缀', ()
   )
   assert.match(src, /filter\(\(r\) => r\.isDir\)\.map\(\(r\) => r\.key\.replace\(\/\^dir:\/, ''\)\)/,
     '目录 key 必须先去掉 UI 的 dir: 前缀')
+})
+
+test('删除失败必须显式提示，不得静默吞掉（否则表现为「点删除没反应」）', () => {
+  const src = readFileSync('src/renderer/src/views/FilesView.vue', 'utf8')
+  // 提取两个删除函数体，断言 IPC 调用被 try/catch 包裹且有 ElMessage.error
+  for (const name of ['deleteSelected', 'deleteByKey']) {
+    const start = src.indexOf(`async function ${name}(`)
+    assert.ok(start >= 0, `缺少 ${name}`)
+    const body = src.slice(start, src.indexOf('\n}', start) + 2)
+    assert.match(body, /try\s*\{/, `${name} 必须 try/catch 包住 IPC 调用`)
+    assert.match(body, /ElMessage\.error/, `${name} 失败时必须弹出错误提示`)
+  }
 })

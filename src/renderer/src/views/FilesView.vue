@@ -338,36 +338,54 @@ async function deleteSelected(): Promise<void> {
   const parts: string[] = []
   if (dirKeys.length) parts.push(`${dirKeys.length} 个目录及其全部内容`)
   if (fileKeys.length) parts.push(`${fileKeys.length} 个文件`)
-  await ElMessageBox.confirm(
-    `将永久删除${parts.join('和')}（不可恢复）：\n${keys.slice(0, 5).join('\n')}${keys.length > 5 ? `\n... 等 ${keys.length} 项` : ''}${dirKeys.length ? '\n\n注意：删除目录会递归删除其中所有对象和子目录。' : ''}`,
-    '高危操作：批量删除',
-    { type: 'error', confirmButtonText: '确认删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger', customStyle: { border: '1px solid var(--c-danger)' } as never }
-  )
-  const res = await call<{ files: number; dirs: number; objectsInDirs: number }>('objects:delete', {
-    accountId: selAccountId.value, bucket: selBucket.value, keys
-  })
-  ElMessage.success(
-    res.dirs
-      ? `已删除 ${res.dirs} 个目录（含 ${res.objectsInDirs} 个对象）和 ${res.files} 个文件`
-      : `已删除 ${res.files} 个对象`
-  )
-  clearSelection()
-  await refresh()
+  try {
+    await ElMessageBox.confirm(
+      `将永久删除${parts.join('和')}（不可恢复）：\n${keys.slice(0, 5).join('\n')}${keys.length > 5 ? `\n... 等 ${keys.length} 项` : ''}${dirKeys.length ? '\n\n注意：删除目录会递归删除其中所有对象和子目录。' : ''}`,
+      '高危操作：批量删除',
+      { type: 'error', confirmButtonText: '确认删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger', customStyle: { border: '1px solid var(--c-danger)' } as never }
+    )
+  } catch {
+    return // 用户点取消：正常结束，不算失败
+  }
+  // IPC 失败必须显式提示。此前 call() 抛错变成未捕获的 Promise rejection，
+  // 界面既不删除也不报错，用户只看到「点删除没反应」，无从定位。
+  try {
+    const res = await call<{ files: number; dirs: number; objectsInDirs: number }>('objects:delete', {
+      accountId: selAccountId.value, bucket: selBucket.value, keys
+    })
+    ElMessage.success(
+      res.dirs
+        ? `已删除 ${res.dirs} 个目录（含 ${res.objectsInDirs} 个对象）和 ${res.files} 个文件`
+        : `已删除 ${res.files} 个对象`
+    )
+    clearSelection()
+    await refresh()
+  } catch (e) {
+    ElMessage.error(`删除失败：${e instanceof Error ? e.message : String(e)}`)
+  }
 }
 
 /** 详情面板单对象删除：复用批量删除的二次确认与刷新链路 */
 async function deleteByKey(key: string): Promise<void> {
   if (!selAccountId.value || !selBucket.value) return
-  await ElMessageBox.confirm(
-    `将永久删除「${key}」（不可恢复）。`,
-    '高危操作：删除对象',
-    { type: 'error', confirmButtonText: '确认删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' }
-  )
-  await call('objects:delete', { accountId: selAccountId.value, bucket: selBucket.value, keys: [key] })
-  ElMessage.success('已删除')
-  store.selectedObject = null
-  store.rightPanelCollapsed = true
-  await refresh()
+  try {
+    await ElMessageBox.confirm(
+      `将永久删除「${key}」（不可恢复）。`,
+      '高危操作：删除对象',
+      { type: 'error', confirmButtonText: '确认删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' }
+    )
+  } catch {
+    return // 用户点取消
+  }
+  try {
+    await call('objects:delete', { accountId: selAccountId.value, bucket: selBucket.value, keys: [key] })
+    ElMessage.success('已删除')
+    store.selectedObject = null
+    store.rightPanelCollapsed = true
+    await refresh()
+  } catch (e) {
+    ElMessage.error(`删除失败：${e instanceof Error ? e.message : String(e)}`)
+  }
 }
 
 async function genLink(key: string, ttl: number): Promise<void> {
