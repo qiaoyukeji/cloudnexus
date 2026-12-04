@@ -121,7 +121,11 @@ UI 选择/拖入文件 → ipc upload:enqueue → UploadManager 落库(pending)
 
 **③ 「对象不存在」怎么判。** OSS 是 `Object not exists` + `status:404`，Kodo 是 `no such file or directory`，COS 是 `code:NoSuchKey`，又拍云是 `HTTP 404`。`isNotFoundError()` 改为结构化字段优先、文本兜底，并先排除 401/403/5xx。这个缺陷的特征很有迷惑性：**同步正常、手动上传失败**——因为同步直传不做 head 探测。
 
-这些坑都配了防回归测试，排查过程写在 `docs/故障修复记录-又拍云列举404.md` 与技术文档 §3。
+**④ 目录删除的语义差异。** 前三家是虚拟前缀，删目录等价于删掉这个前缀下的所有 key；又拍云目录是**实体**，只能删空目录，必须先删完文件、再自底向上删目录实体。而且又拍云列举目录时会返回一个 `key` 恰等于目录前缀的「目录自身」占位项（size=0），不能被当成普通文件去删——否则同一路径删两次，第二次必报 404。这套差异收敛在 `cloudkit/src/deleteDirectory.ts`，UI 只需把目录 key 传给同一个删除接口。
+
+**⑤ 上传 Content-Type。** 四家驱动把 `mimeType` 交给 SDK，但同步引擎和手动上传两条调用路径最初都没传，云端就全存成 `application/octet-stream`——本地预览却正常，因为读取侧早有按扩展名兜底。修复是在两条上传路径都用 `mimeFromExt(key)` 推断并传入。
+
+这些坑都配了防回归测试，排查过程写在 `docs/故障修复记录-又拍云列举404.md` 与技术文档 §3；按版本归纳见 `docs/版本变更记录.md`。
 
 ## 三、源码部署与运行
 
@@ -211,7 +215,7 @@ bash store/scripts/verify/run-verify.sh render # 单项
 
 ```bash
 npm run typecheck
-npm test          # 216 例，覆盖三方对比 / 过滤规则 / qetag / CRC64-XZ / 断点续传 / IPC 白名单 / 商店契约等
+npm test          # 235 例，覆盖三方对比 / 过滤规则 / qetag / CRC64-XZ / 断点续传 / IPC 白名单 / 商店契约 / 目录删除 / MIME 类型等
 npm run build
 ```
 
@@ -260,7 +264,7 @@ node scripts/build-portable.mjs --bump major
 版本号**唯一来源**是 `package.json` 的 `version`；`--bump` 会连 `package-lock.json` 一起改，避免 `npm ci` 报锁文件过期。产物：
 
 ```
-dist/云枢-1.2.8-便携版.exe     约 102.6 MB   双击即用
+dist/云枢-1.2.11-便携版.exe    约 102.6 MB   双击即用
 ```
 
 体积做过一轮瘦身：`electron-builder.yml` 的 `files` 排除已内联进 renderer 的 `vue` / `element-plus`、构建期依赖与 source map，`afterPack` 钩子移除运行时用不到的 `dxcompiler.dll`（24.6 MB，仅 WebGPU 需要）。`app.asar` 从 138.8 MB 降到 22.4 MB，便携版从 114.6 MB 降到 102.6 MB。
